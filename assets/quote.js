@@ -171,6 +171,7 @@ let paperSnap = null; // 열어 본 기록 { label, at, by }
 let dirty = false;
 let leaveArmed = false, delArmed = false, snapDelArmed = '';
 let pendingCid = '';
+let fromQ = '', fromArmed = '', fromOpen = null;   // 새 견적의 '기존 견적 불러오기': 찾는 말, 품목을 바꿔 넣기 전 확인, 펼침 (null 이면 품목이 없을 때 펼침)
 const ui = Object.assign({ status: ALL, q: '', scat: '드라이브트레인', rate: 0, docSpec: true, docItems: false, profit: false }, readJson(K_UI, {}));
 const saveUi = () => ls.set(K_UI, JSON.stringify({ status: ui.status, scat: ui.scat, rate: ui.rate, docSpec: ui.docSpec, docItems: ui.docItems, profit: ui.profit }));
 const srch = { q: '', items: [], sel: 0, seq: 0, timer: 0, state: '', slot: '' };
@@ -479,6 +480,7 @@ function editHtml() {
       ${c ? `<i class="dot">·</i><button class="qt-link" data-crm="${esc(c.id)}">고객관리에서 보기 (${esc(c.stage)})</button>` : ''}</p>
     ${upgradeLinks(d)}
   </div>
+  ${fromHtml(d)}
   <div class="pj-form qt-form">
     <label class="wide2"><span>고객 건 (고객관리)</span><select data-f="cid">${custOptions(d.cid)}</select></label>
     <label><span>고객명</span><input data-f="name" value="${esc(d.name)}" maxlength="40" placeholder="문서에 '고객명'으로 나옴"></label>
@@ -517,6 +519,52 @@ function editHtml() {
   </div>
   ${portalHtml(d)}
   ${snapsHtml(d)}`;
+}
+
+// ─── 새 견적: 기존 견적 불러오기 ───
+// 예전 견적의 품목(할인율 포함)·자전거·빌드 사양·비고를 새 견적에 채움. 고객·지불 현황·시리얼·피팅은 가져오지 않음
+const FROM_MAX = 30;
+// 자전거마다 다른 빌드 사양 칸 (휠 시리얼, 조립 무게, 피팅 수치)은 비움
+const SPEC_PER_BIKE = ['wheelSn', 'weight'].concat((SPEC.find(g => g.fit) || { fields: [] }).fields.map(f => f[0]));
+function fromList() {
+  const term = fromQ.trim().toLowerCase();
+  return quotes.filter(q => (q.items || []).length && (!term || [q.no, q.name, q.title, q.kind, q.brand, q.model, q.color, q.owner, q.memo, (q.items || []).map(it => it.name).join(' ')].join(' ').toLowerCase().includes(term)))
+    .sort((a, b) => String(b.updatedAt || b.createdAt).localeCompare(String(a.updatedAt || a.createdAt)));
+}
+function fromRowsHtml() {
+  if (!loaded && !quotes.length) return '<p class="qt-snote">견적을 불러오는 중입니다.</p>';
+  const list = fromList();
+  if (!list.length) return `<p class="qt-snote">${fromQ.trim() ? `“${esc(fromQ.trim())}”와 맞는 견적이 없습니다.` : '불러올 견적이 아직 없습니다.'}</p>`;
+  const more = list.length > FROM_MAX ? `<p class="qt-snote">최근 ${FROM_MAX}건만 보입니다. 모델이나 고객명으로 좁혀 주세요 (모두 ${list.length}건).</p>` : '';
+  return `<ol class="qt-fres">${list.slice(0, FROM_MAX).map(q => `<li><button type="button" class="qt-fr${fromArmed === q.id ? ' armed' : ''}" data-from="${esc(q.id)}">
+    <span class="nm">${q.kind ? `<b class="qt-kind">${esc(q.kind)}</b>` : ''}${esc(bikeName(q) || q.title || '자전거 미정')}${q.title && bikeName(q) ? `<small>${esc(q.title)}</small>` : ''}</span>
+    <span class="me">${esc(q.no)}<i class="dot">·</i>${esc(q.name)}<i class="dot">·</i>${esc(q.status)}<i class="dot">·</i>품목 ${(q.items || []).length}개${q.updatedAt || q.createdAt ? `<i class="dot">·</i>${esc(fmtDay(q.updatedAt || q.createdAt))}` : ''}</span>
+    <span class="tt">${fromArmed === q.id ? '한 번 더 누르면 바꿔 넣습니다' : won(num(q.total))}</span></button></li>`).join('')}</ol>${more}`;
+}
+function fromHtml(d) {
+  if (d.id || d.kind === UPGRADE) return '';
+  const open = fromOpen == null ? !d.items.some(it => String(it.name || '').trim()) : fromOpen;
+  return `<details class="ck-group qt-from"${open ? ' open' : ''}><summary class="sec-h ko"><span>기존 견적 불러오기<small>품목·할인율·자전거·빌드 사양·비고를 가져옴, 고객·지불 현황·시리얼·피팅은 비움</small></span><span class="n">${quotes.length || ''}</span></summary>
+    <label class="qt-sbox qt-fbox"><svg class="i"><use href="#i-search"/></svg><input class="qt-fq" value="${esc(fromQ)}" placeholder="모델·고객·견적 번호·품목으로 찾기" aria-label="불러올 견적 찾기" autocomplete="off" spellcheck="false"></label>
+    <div data-fres>${fromRowsHtml()}</div></details>`;
+}
+function paintFrom() { const w = host && host.querySelector('[data-fres]'); if (w) w.innerHTML = fromRowsHtml(); }
+function loadFrom(id) {
+  const src = qById(id); if (!src || !draft) return;
+  const has = draft.items.some(it => String(it.name || '').trim());
+  if (has && fromArmed !== id) { fromArmed = id; paintFrom(); return; }
+  fromArmed = '';
+  const s = toDraft(src);
+  const spec = Object.assign({}, s.spec); SPEC_PER_BIKE.forEach(k => delete spec[k]);
+  Object.assign(draft, {
+    brand: s.brand, model: s.model, color: s.color, title: s.title, memo: s.memo, spec,
+    items: s.items.map(it => Object.assign({}, it, { k: key(), sn: '', slip: '', stock: '' })),
+  });
+  dirty = true; leaveArmed = false; fromOpen = false; msg = '';
+  okMsg = `${src.no} (${src.name}) 견적에서 품목 ${draft.items.length}개와 자전거·빌드 사양을 불러왔습니다. 고객 건과 고객명을 고르고 저장하면 새 견적 번호가 붙습니다`;
+  render();
+  const b = host.querySelector('.ck-body'); if (b) b.scrollTop = 0;
+  const f = host.querySelector(draft.cid ? '[data-f=name]' : '[data-f=cid]'); if (f) f.focus();
 }
 
 // ─── 고객 포털 (portal.rubiworkshop.com) ───
@@ -908,6 +956,7 @@ function go(v, d) {
 }
 
 function openNew(cid) {
+  fromQ = ''; fromArmed = ''; fromOpen = null;
   pendingCid = cid && !cById(cid) ? cid : '';
   go('edit', blank(cid || ''));
   dirty = false;
@@ -989,6 +1038,7 @@ function bind() {
   document.addEventListener('change', e => { if (inHost(e)) onChange(e); });
   // 내부 손익 묶음을 펼쳐 두었는지 기억 (다시 그려도 그대로)
   document.addEventListener('toggle', e => { if (inHost(e) && e.target.classList && e.target.classList.contains('qt-profit')) { ui.profit = e.target.open; saveUi(); } }, true);
+  document.addEventListener('toggle', e => { if (inHost(e) && e.target.classList && e.target.classList.contains('qt-from')) fromOpen = e.target.open; }, true);
   // 화면을 다시 그리면 포커스가 body 로 빠지므로, 그때의 Esc 도 이 앱이 받음 (패널 전체가 닫히지 않게)
   document.addEventListener('keydown', e => { if (inHost(e) || (host && view !== 'list' && e.target === document.body)) onKey(e); }, true);
 }
@@ -997,6 +1047,7 @@ async function onClick(e) {
   const t = e.target;
   const hit = s => t.closest(s);
   if (hit('[data-new]')) { openNew(''); return; }
+  if (hit('[data-from]')) { loadFrom(hit('[data-from]').dataset.from); return; }
   if (hit('[data-open]')) {
     const q = qById(hit('[data-open]').dataset.open); if (!q) return;
     if (view === 'edit' && dirty) { msg = '저장한 뒤에 다른 견적으로 넘어가 주세요'; render(); return; }
@@ -1138,6 +1189,7 @@ function onInput(e) {
     return;
   }
   if (t.classList.contains('qt-sq')) { findItems(t.value); return; }
+  if (t.classList.contains('qt-fq')) { fromQ = t.value; fromArmed = ''; paintFrom(); return; }
   if (t.classList.contains('qt-sslot')) { srch.slot = t.value; return; }
   if (!draft) return;
   const f = t.dataset.f;
@@ -1265,6 +1317,7 @@ function onKey(e) {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's' && view === 'edit') { e.preventDefault(); e.stopPropagation(); save(); return; }
   if (e.key !== 'Escape') return;
   if (t.classList && t.classList.contains('qt-lq') && t.value) { e.stopPropagation(); ui.q = ''; render(); return; }
+  if (t.classList && t.classList.contains('qt-fq') && t.value) { e.stopPropagation(); t.value = ''; fromQ = ''; fromArmed = ''; paintFrom(); return; }
   if (view === 'paper' || view === 'compare') { e.stopPropagation(); view = 'edit'; paperSrc = null; paperSnap = null; render(); return; }
   if (view === 'edit') { e.stopPropagation(); go('list'); }
 }
