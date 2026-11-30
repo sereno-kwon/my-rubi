@@ -102,6 +102,18 @@ const addDays = n => { const d = new Date(); d.setDate(d.getDate() + n); return 
 const catIdx = c => { const i = CATS.indexOf(c); return i < 0 ? CATS.length : i; };
 const careEnd = ship => { const m = String(ship || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${+m[1] + (+Q.CARE_YEARS || 1)}-${m[2]}-${m[3]}` : ''; };
 const bikeName = d => [d.brand, d.model, d.color].filter(Boolean).join(' ');
+// 룩북 링크: 빌드 사양(spec)의 lookbook 칸에 둠 (서버가 spec 값은 120자까지 받음). 문서·고객 포털에는 안 나옴
+const LB_MAX = 120;
+const lbUrl = v => { v = String(v || '').trim(); if (!v) return ''; if (!/^https?:\/\//i.test(v)) v = 'https://' + v.replace(/^\/+/, ''); return /^https?:\/\/[^\s/]+\.[^\s]+$/i.test(v) ? v : ''; };
+/** 붙여 넣은 주소 다듬기: 빈 값 파라미터와 아임웹 back_url 을 뺌 (120자 안에 들게) */
+function lbClean(v) {
+  const u0 = lbUrl(v); if (!u0) return String(v || '').trim();
+  try {
+    const u = new URL(u0);
+    [...u.searchParams.keys()].forEach(k => { if (k === 'back_url' || u.searchParams.get(k) === '') u.searchParams.delete(k); });
+    return u.toString().replace(/\?$/, '');
+  } catch (e) { return u0; }
+}
 
 /** 이카운트 단가 → 소비자가 (부가세 포함). 별도(N)로 된 단가는 10% 더해 10원 단위로 */
 const vatPrice = (price, vat) => vat === 'N' ? Math.round(price * 1.1 / 10) * 10 : Math.round(price);
@@ -259,7 +271,7 @@ function listHtml() {
       <span class="st">${esc(q.status)}</span>
       <span class="mn"><span class="nm">${esc(q.name)}${c ? `<small>고객관리 ${esc(c.stage)}</small>` : ''}</span>
         <span class="it">${q.kind ? `<b class="qt-kind">${esc(q.kind)}</b>` : ''}${esc(bikeName(q) || q.title || '자전거 미정')}${q.title && bikeName(q) ? `<small>${esc(q.title)}</small>` : ''}</span>
-        <span class="me">${esc(q.no)}<i class="dot">·</i>품목 ${(q.items || []).length}개${q.owner ? `<i class="dot">·</i>${esc(q.owner)}` : ''}${q.fn ? `<i class="dot">·</i>F/N ${esc(q.fn)}` : ''}</span></span>
+        <span class="me">${esc(q.no)}<i class="dot">·</i>품목 ${(q.items || []).length}개${q.owner ? `<i class="dot">·</i>${esc(q.owner)}` : ''}${q.fn ? `<i class="dot">·</i>F/N ${esc(q.fn)}` : ''}${q.spec && lbUrl(q.spec.lookbook) ? '<i class="dot">·</i>룩북' : ''}</span></span>
       <span class="rt"><span class="tt">${won(total)}</span>${pay ? `<span class="py">${esc(pay)}</span>` : ''}<span class="ow">${esc(fmtDay(q.updatedAt || q.createdAt))}</span></span>
     </button></li>`;
   }).join('');
@@ -477,7 +489,8 @@ function editHtml() {
     <div class="pj-ttl"><h2>${d.kind ? `<b class="qt-kind">${esc(d.kind)}</b>` : ''}${d.no ? esc(d.no) : '새 견적'}${d.name ? `<small>${esc(d.name)}</small>` : ''}</h2>
       <div class="seg qt-seg" role="group" aria-label="상태">${STATUS.map(s => `<button type="button" data-st="${esc(s)}" aria-pressed="${d.status === s}">${esc(s)}</button>`).join('')}</div></div>
     <p class="pj-meta">${[d.createdAt ? `${fmtDay(d.createdAt)} 작성` : '저장 전', d.author ? esc(d.author) : '', d.updatedAt ? `${fmtDay(d.updatedAt)} 수정` : ''].filter(Boolean).join('<i class="dot">·</i>')}
-      ${c ? `<i class="dot">·</i><button class="qt-link" data-crm="${esc(c.id)}">고객관리에서 보기 (${esc(c.stage)})</button>` : ''}</p>
+      ${c ? `<i class="dot">·</i><button class="qt-link" data-crm="${esc(c.id)}">고객관리에서 보기 (${esc(c.stage)})</button>` : ''}
+      ${lbUrl(d.spec.lookbook) ? `<i class="dot">·</i><a class="qt-link" href="${esc(lbUrl(d.spec.lookbook))}" target="_blank" rel="noopener">룩북 보기 ↗</a>` : ''}</p>
     ${upgradeLinks(d)}
   </div>
   ${fromHtml(d)}
@@ -495,6 +508,7 @@ function editHtml() {
     <label><span>유효기간</span><input type="date" data-f="valid" value="${esc(d.valid)}"></label>
     <label><span>${d.kind === UPGRADE ? '출고일 (원래 자전거)' : '출고일'}</span><input type="date" data-f="ship" value="${esc(d.ship)}"></label>
     <p class="qt-care">루비케어 무상 보증 종료일 <b data-v="care">${care ? esc(fmtKo(care)) : '미정 (출고일을 넣으면 1년 뒤)'}</b></p>
+    <label class="wide2 qt-lb"><span>룩북 링크 (문서에 안 보임)</span><span class="qt-lbrow"><input data-sf="lookbook" value="${esc(d.spec.lookbook)}" inputmode="url" placeholder="rubiworkshop.com 룩북 글 주소를 붙여 넣기" spellcheck="false" autocomplete="off"><a class="pj-btn" data-lbgo href="${esc(lbUrl(d.spec.lookbook) || '#')}" target="_blank" rel="noopener"${lbUrl(d.spec.lookbook) ? '' : ' hidden'}>룩북 열기 ↗</a></span></label>
   </div>
   <section class="ck-group"><h2 class="sec-h ko"><span>품목<small>소비자가 · 할인율 · 견적가는 부가세 포함, 증정은 할인율 100</small></span><span class="n">${d.items.length || ''}</span></h2>
     ${d.items.length ? `<div class="qt-lh" aria-hidden="true"><span>분류</span><span>세부항목</span><span>모델명</span><span class="n">소비자가</span><span class="n">할인율</span><span class="n">견적가</span><span></span></div><ol class="qt-lines">${lines}</ol>` : '<p class="ck-none">아래에서 분류와 세부항목을 고르고 이카운트 품목을 찾거나 직접 입력으로 넣습니다.</p>'}
@@ -525,7 +539,7 @@ function editHtml() {
 // 예전 견적의 품목(할인율 포함)·자전거·빌드 사양·비고를 새 견적에 채움. 고객·지불 현황·시리얼·피팅은 가져오지 않음
 const FROM_MAX = 30;
 // 자전거마다 다른 빌드 사양 칸 (휠 시리얼, 조립 무게, 피팅 수치)은 비움
-const SPEC_PER_BIKE = ['wheelSn', 'weight'].concat((SPEC.find(g => g.fit) || { fields: [] }).fields.map(f => f[0]));
+const SPEC_PER_BIKE = ['wheelSn', 'weight', 'lookbook'].concat((SPEC.find(g => g.fit) || { fields: [] }).fields.map(f => f[0]));
 function fromList() {
   const term = fromQ.trim().toLowerCase();
   return quotes.filter(q => (q.items || []).length && (!term || [q.no, q.name, q.title, q.kind, q.brand, q.model, q.color, q.owner, q.memo, (q.items || []).map(it => it.name).join(' ')].join(' ').toLowerCase().includes(term)))
@@ -912,6 +926,7 @@ async function save() {
   if (!draft || busy) return '';
   if (!String(draft.name || '').trim()) { msg = '고객명을 적어 주세요'; render(); const f = host.querySelector('[data-f=name]'); if (f) f.focus(); return ''; }
   if (!draft.items.some(it => String(it.name || '').trim())) { msg = '품목을 하나 이상 넣어 주세요'; render(); return ''; }
+  if (String(draft.spec.lookbook || '').length > LB_MAX) { msg = `룩북 링크가 너무 깁니다 (${LB_MAX}자까지). 주소 뒤쪽의 &page= 같은 부분을 지워 주세요`; render(); const f = host.querySelector('[data-sf=lookbook]'); if (f) f.focus(); return ''; }
   // 결제가 들어온 견적은 계약으로
   if (calc(draft).paid > 0 && (draft.status === '작성중' || draft.status === '보냄')) draft.status = '계약';
   const linked = draft.cid && cById(draft.cid);
@@ -1117,6 +1132,7 @@ async function onClick(e) {
   if (hit('[data-print]')) { printPaper(); return; }
   if (hit('[data-dup]')) {
     const d = toDraft(Object.assign({}, draft, { id: '', no: '', status: STATUS[0], createdAt: '', updatedAt: '', author: '', valid: addDays(+Q.VALID_DAYS || 14), owner: me() || draft.owner, payments: [], request: { label: '', amount: '' }, title: draft.title ? draft.title + ' (복제)' : '',
+      spec: Object.assign({}, draft.spec, { lookbook: '' }),
       items: draft.items.map(it => Object.assign({}, it, { slip: '', stock: '' })) }));
     go('edit', d); dirty = true; okMsg = '복제했습니다. 지불 현황은 비웠습니다. 옵션 이름과 구성을 고친 뒤 저장하면 새 견적 번호가 붙습니다'; render(); return;
   }
@@ -1242,7 +1258,10 @@ function onInput(e) {
     return;
   }
   const sf = t.dataset.sf;
-  if (sf) { draft.spec[sf] = t.value; dirty = true; leaveArmed = false; }
+  if (sf) {
+    draft.spec[sf] = t.value; dirty = true; leaveArmed = false;
+    if (sf === 'lookbook') { const a = host.querySelector('[data-lbgo]'); const u = lbUrl(t.value); if (a) { a.hidden = !u; a.href = u || '#'; } }
+  }
 }
 
 function onChange(e) {
@@ -1250,6 +1269,13 @@ function onChange(e) {
   if (t.matches('[data-scat]')) { ui.scat = t.value; saveUi(); const s = host.querySelector('.qt-sslot'); if (s) { s.setAttribute('list', 'qtSlot' + catIdx(ui.scat)); s.value = ''; srch.slot = ''; s.focus(); } return; }
   if (t.matches('[data-dopt]')) { ui[t.dataset.dopt] = t.checked; saveUi(); render(); return; }
   if (t.matches('#qtRate')) { ui.rate = rateNum(t.value); saveUi(); return; }
+  if (t.matches('[data-sf=lookbook]') && draft) {
+    const v = lbClean(t.value); t.value = v; draft.spec.lookbook = v;
+    const a = host.querySelector('[data-lbgo]'); const u = lbUrl(v); if (a) { a.hidden = !u; a.href = u || '#'; }
+    okMsg = ''; msg = v && !u ? '룩북 링크가 주소 모양이 아닙니다. 룩북 글을 열고 주소창의 주소를 붙여 넣어 주세요' : v.length > LB_MAX ? `룩북 링크가 너무 깁니다 (${LB_MAX}자까지). 주소 뒤쪽의 &page= 같은 부분을 지워 주세요` : '';
+    const f = host.querySelector('.ck-msg'); if (msg || f) render();
+    return;
+  }
   if (!draft) return;
   const f = t.dataset.f;
   if (f === 'cid') {
