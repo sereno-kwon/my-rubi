@@ -1604,7 +1604,7 @@ function prepRig(gl) {
   const g0 = sk.geometry, bones = sk.skeleton.bones, J = {}; bones.forEach(bo => J[bo.name] = new THREE.Vector3().setFromMatrixPosition(bo.matrixWorld));
   const cls = bones.map(bo => /upperarm|lowerarm|hand|index|middle|ring|pinky|thumb/.test(bo.name) ? 1 : 0), fin = bones.map(bo => /(index|middle|ring|pinky)_0[23]|thumb_03/.test(bo.name) ? 1 : 0), hdI = bones.findIndex(bo => bo.name === 'head'), ftB = bones.map(bo => /^(foot|ball)_/.test(bo.name) ? 1 : 0);
   const pa = g0.attributes.position, na = g0.attributes.normal, ua = g0.attributes.uv, ia = g0.attributes.skinIndex, wa = g0.attributes.skinWeight, n0 = pa.count;
-  const P = [], N = [], U = [], SI = [], SW = [], FY = [], FA = [], FW = [], FF = [], FT = [], v = new THREE.Vector3();
+  const P = [], N = [], U = [], SI = [], SW = [], FY = [], FA = [], FW = [], FF = [], FT = [], FC = [], v = new THREE.Vector3();
   const armT = p => {
     const l = p.x >= 0 ? '_l' : '_r', S = J['upperarm' + l], E = J['lowerarm' + l], W = J['hand' + l], se = E.clone().sub(S), ew = W.clone().sub(E);
     const t1 = p.clone().sub(S).dot(se) / se.lengthSq(); return t1 <= 1 ? t1 : 1 + Math.max(0, p.clone().sub(E).dot(ew) / ew.lengthSq());
@@ -1614,13 +1614,13 @@ function prepRig(gl) {
     v.fromBufferAttribute(pa, i).applyMatrix4(sk.matrixWorld); P.push(v.x, v.y, v.z); N.push(na.getX(i), na.getY(i), na.getZ(i)); U.push(ua ? ua.getX(i) : 0, ua ? ua.getY(i) : 0);
     let aw = 0, fw = 0, hw = 0, tw = 0;
     for (let c = 0; c < 4; c++) { const bi = ia.getComponent(i, c), w = wa.getComponent(i, c); SI.push(bi); SW.push(w); aw += cls[bi] * w; fw += fin[bi] * w; tw += ftB[bi] * w; if (bi === hdI) hw += w; }
-    FY.push(v.y); FA.push(armT(v)); FW.push(aw); FF.push(fw); FT.push(tw); if (hw > 0.9) hb.expandByPoint(v);
+    FY.push(v.y); FA.push(armT(v)); FW.push(aw); FF.push(fw); FT.push(tw); FC.push(v.y + 0.4 * v.z); if (hw > 0.9) hb.expandByPoint(v);
   }
   // 한 값(f)의 등고선(t)을 따라 삼각형을 자름. 새 꼭짓점은 위치·법선·가중치를 보간
   let tris = []; { const ix = g0.index; for (let i = 0; i < ix.count; i += 3) tris.push([ix.getX(i), ix.getX(i + 1), ix.getX(i + 2)]); }
   const mix = (a, bq, t) => {
     const id = FY.length, L = (A, n) => { for (let c = 0; c < n; c++) A.push(A[a * n + c] * (1 - t) + A[bq * n + c] * t); };
-    L(P, 3); L(N, 3); L(U, 2); [FY, FA, FW, FF, FT].forEach(A => A.push(A[a] * (1 - t) + A[bq] * t));
+    L(P, 3); L(N, 3); L(U, 2); [FY, FA, FW, FF, FT, FC].forEach(A => A.push(A[a] * (1 - t) + A[bq] * t));
     const m = new Map(); for (let c = 0; c < 4; c++) { m.set(SI[a * 4 + c], (m.get(SI[a * 4 + c]) || 0) + SW[a * 4 + c] * (1 - t)); m.set(SI[bq * 4 + c], (m.get(SI[bq * 4 + c]) || 0) + SW[bq * 4 + c] * t); }
     const top = [...m.entries()].sort((x, y) => y[1] - x[1]).slice(0, 4), sum = top.reduce((q, e) => q + e[1], 0) || 1;
     for (let c = 0; c < 4; c++) { SI.push(top[c] ? top[c][0] : 0); SW.push(top[c] ? top[c][1] / sum : 0); }
@@ -1639,15 +1639,15 @@ function prepRig(gl) {
     tris = out;
   };
   const hipY = J.thigh_l.y, kneeY = J.calf_l.y, ankY = J.foot_l.y, shY = J.upperarm_l.y, neckY = J.neck_01.y;
-  const Y = { foot: ankY + 0.004, sock: ankY + 0.34 * (kneeY - ankY), hem: kneeY + 0.36 * (hipY - kneeY), waist: hipY + 0.2 * (shY - hipY), collar: neckY + RIG_COLLAR };
-  [Y.foot, Y.sock, Y.hem, Y.hem + 0.02, Y.waist, Y.waist + 0.018, Y.collar - 0.016, Y.collar].forEach(t => cut(FY, t, false));
+  const Y = { foot: ankY + 0.004, sock: ankY + 0.34 * (kneeY - ankY), hem: kneeY + 0.36 * (hipY - kneeY), waist: hipY + 0.2 * (shY - hipY), collar: neckY + RIG_COLLAR };   // 칼라는 앞이 낮고 뒤가 높은 비스듬한 선 (y + 0.4z)
+  [Y.foot, Y.sock, Y.hem, Y.hem + 0.02, Y.waist, Y.waist + 0.018].forEach(t => cut(FY, t, false)); [Y.collar - 0.016, Y.collar].forEach(t => cut(FC, t, false));
   [0.42, 0.48, 1.86].forEach(t => cut(FA, t, true)); cut(FF, 0.5, true); cut(FT, 0.45, false);
   // 재질: 0 저지, 1 띠(소매·밑단·칼라), 2 살, 3 장갑, 4 빕, 5 빕 밑단, 6 양말
   const grp = [[], [], [], [], [], [], []];
   tris.forEach(t => {
-    const m = A => (A[t[0]] + A[t[1]] + A[t[2]]) / 3, y = m(FY), a = m(FA); let k;
+    const m = A => (A[t[0]] + A[t[1]] + A[t[2]]) / 3, y = m(FY), a = m(FA), c = m(FC); let k;
     if (isArm(t)) k = a < 0.42 ? 0 : a < 0.48 ? 1 : a < 1.86 ? 2 : m(FF) > 0.5 ? 2 : 3;
-    else if (y < Y.foot || m(FT) > 0.45) return; else k = y < Y.sock ? 6 : y < Y.hem ? 2 : y < Y.hem + 0.02 ? 5 : y < Y.waist ? 4 : y < Y.waist + 0.018 ? 1 : y < Y.collar - 0.016 ? 0 : y < Y.collar ? 1 : 2;
+    else if (y < Y.foot || m(FT) > 0.45) return; else k = y < Y.sock ? 6 : y < Y.hem ? 2 : y < Y.hem + 0.02 ? 5 : y < Y.waist ? 4 : y < Y.waist + 0.018 ? 1 : c < Y.collar - 0.016 ? 0 : c < Y.collar ? 1 : 2;
     grp[k].push(t[0], t[1], t[2]);
   });
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
@@ -1657,7 +1657,7 @@ function prepRig(gl) {
   RIG.scene = gl.scene; RIG.geo = geo; RIG.height = new THREE.Box3().setFromBufferAttribute(geo.attributes.position).max.y;
   RIG.headR = hr; RIG.headLocal = bones[hdI].worldToLocal(hc.clone());
 }
-const RIG_COLLAR = 0.035;
+const RIG_COLLAR = -0.012;
 function buildRiderRig() {
   const rd = new THREE.Group(); addTo(rd); parts.rider = rd; rd.visible = riderShown(); parts.R = null;
   RB = bodyDims(); const B = RB, H = B.H, k = H / 1780; solveUpper();
@@ -1681,7 +1681,7 @@ function buildRiderRig() {
   // 몸통: 골반은 덜, 등 위쪽은 더 숙여 등이 둥글게 굽음. 팔이 거의 펴진 채 손이 닿는 각도를 찾음
   const torso = lean => {
     inst.position.set(0, 0, 0); sync();
-    [['pelvis', 0.5], ['spine_01', 0.72], ['spine_02', 0.95], ['spine_03', 1.12], ['neck_01', 0.55], ['head', 0.08]].forEach(([n, f]) => setQ(n, RZ(-lean * f + (n === 'head' ? 0.18 : 0)).multiply(q0[n])));
+    [['pelvis', 0.5], ['spine_01', 0.72], ['spine_02', 0.95], ['spine_03', 1.12], ['neck_01', 0.42], ['head', 0.3]].forEach(([n, f]) => setQ(n, RZ(-lean * f + (n === 'head' ? 0.1 : 0)).multiply(q0[n])));
     const mid = P('thigh_l').add(P('thigh_r')).multiplyScalar(0.5); inst.position.copy(SPEC.hip).sub(mid); sync();
     return P('upperarm_r').distanceTo(wrist(1)) - 0.93 * (Lu + Lf);
   };
@@ -1689,9 +1689,9 @@ function buildRiderRig() {
   if (torso(lo) < 0) lean = lo; else if (torso(hi) > 0) lean = hi; else for (let i = 0; i < 22; i++) { lean = (lo + hi) / 2; if (torso(lean) > 0) lo = lean; else hi = lean; }
   torso(lean); SPEC.lean = lean;
   // 헬멧 · 선글라스 (머리뼈를 따라감)
-  const hr = RIG.headR * sc, hg = new THREE.Group(); hg.position.copy(bn.head.localToWorld(RIG.headLocal.clone()).applyMatrix4(inv)); hg.quaternion.copy(RZ(-lean * 0.08 + 0.18)); rd.add(hg);
+  const hr = RIG.headR * sc, hg = new THREE.Group(); hg.position.copy(bn.head.localToWorld(RIG.headLocal.clone()).applyMatrix4(inv)); hg.quaternion.copy(RZ(-lean * 0.3 + 0.1)); rd.add(hg);
   const lens = mesh(new THREE.SphereGeometry(hr, 36, 8, Math.PI - 0.98, 1.96, 1.34, 0.32), M.lens, hg); lens.scale.set(1.04, 1.06, 0.82); lens.position.set(0.07 * hr, -0.29 * hr, 0);
-  const hl = new THREE.Group(); hl.position.set(-0.06 * hr, 0.05 * hr, 0); hl.rotation.z = -0.12; hl.scale.set(1.2, 1.04, 0.92); hg.add(hl);
+  const hl = new THREE.Group(); hl.position.set(-0.04 * hr, 0.05 * hr, 0); hl.rotation.z = 0.12; hl.scale.set(1.2, 1.04, 0.92); hg.add(hl);
   mesh(new THREE.SphereGeometry(hr, 40, 20, 0, Math.PI * 2, 0, Math.PI * 0.5), M.helmet, hl);
   const vent = (thDeg, alDeg, len) => {
     const th = thDeg * D, al = alDeg * D, n = V(Math.sin(th) * Math.cos(al), Math.cos(th), Math.sin(th) * Math.sin(al)), t = V(Math.cos(th) * Math.cos(al), -Math.sin(th), Math.cos(th) * Math.sin(al));
