@@ -127,6 +127,8 @@ table.geo td:last-child { text-align: right; font-weight: 600; font-variant-nume
     <h3>라이더</h3>
     <div class="rng"><label for="rH">키</label><input type="range" id="rH" min="150" max="200" step="1"><output id="oH"></output></div>
     <div class="rng"><label for="rI">인심</label><input type="range" id="rI" min="66" max="96" step="0.5"><output id="oI"></output></div>
+    <div class="sub">저지</div>
+    <div class="sw" id="jersey"></div>
     <div class="kv" id="fit" style="margin-top:12px"></div>
     <p class="note">안장 높이는 인심 × 0.883(BB 중심 기준)으로 맞춘 예시입니다. 실제 피팅값이 아닙니다.</p>
   </section>
@@ -152,6 +154,7 @@ table.geo td:last-child { text-align: right; font-weight: 600; font-variant-nume
     <div class="sub">브레이크</div>
     <div class="seg" id="brakeSeg"><button data-k="rim">림 (캔틸레버)</button><button data-k="mech">디스크 기계식</button><button data-k="hyd">디스크 유압식</button></div>
     <label class="chk"><input type="checkbox" id="fender"> 펜더 · 리어 랙</label>
+    <label class="chk"><input type="checkbox" id="bottle" checked> 물병 · 케이지</label>
     <label class="chk"><input type="checkbox" id="decal" checked> 다운튜브 레터링</label>
   </section>
   <section class="sec">
@@ -412,6 +415,7 @@ const st = {
   brand: 'crust', model: 0, size: -1,
   H: 178, I: 84, rider: true, pedal: false, grid: false,
   color: COLORS[0][0], finish: 'gloss', comp: 'silver', tire: 'black', saddle: 'brown',
+  jersey: '#d2cabb', bottle: true,
   bar: null, fender: null, crankStyle: null, brake: null, decal: true, view: 'angled', crank: -0.35,
 };
 setBrand(BRANDS.cur && new URLSearchParams(location.search).has('cur') ? 'cur' : 'crust');
@@ -518,7 +522,10 @@ function makeMats() {
   M.chain = new THREE.MeshStandardMaterial({ color: '#9a9a98', metalness: 1, roughness: 0.34 });
   M.rotor = new THREE.MeshStandardMaterial({ color: '#d0d0d0', metalness: 1, roughness: 0.3, side: THREE.DoubleSide });
   M.skin = new THREE.MeshStandardMaterial({ color: '#c79f84', roughness: 0.62, metalness: 0 });
-  M.jersey = new THREE.MeshStandardMaterial({ color: '#d2cabb', roughness: 0.82, metalness: 0 });
+  M.jersey = new THREE.MeshStandardMaterial({ color: st.jersey, roughness: 0.82, metalness: 0 });
+  { const jc = new THREE.Color(st.jersey), l = jc.getHSL({}).l; M.trim = new THREE.MeshStandardMaterial({ color: l < 0.25 ? jc.clone().lerp(new THREE.Color('#ffffff'), 0.5) : jc.clone().multiplyScalar(0.62), roughness: 0.8, metalness: 0 }); }   // 소매·칼라·옆 패널 띠
+  M.sole = new THREE.MeshStandardMaterial({ color: '#1b1b1c', roughness: 0.6, metalness: 0.1 });
+  M.bottle = new THREE.MeshPhysicalMaterial({ color: '#f2f0ea', roughness: 0.38, metalness: 0, clearcoat: 0.2 });
   M.bib = new THREE.MeshStandardMaterial({ color: '#1e1e20', roughness: 0.7, metalness: 0 });
   M.sock = new THREE.MeshStandardMaterial({ color: '#f1efea', roughness: 0.85, metalness: 0 });
   M.shoe = new THREE.MeshPhysicalMaterial({ color: '#efede8', roughness: 0.42, clearcoat: 0.25, clearcoatRoughness: 0.5 });
@@ -831,6 +838,23 @@ function buildFrame() {
     if (!carbon) { boss(V(R.x - 6, R.y + 25, s * (dz + 3)), V(0, 0, s), fr); cyl(V(R.x, R.y, s * (dz + 3.4)), V(R.x, R.y, s * (dz + 9.5)), 9.5, 9, M.steel, fr, 6); }       // 아일렛 · 액슬 너트
     else cyl(V(R.x, R.y, s * (dz + 3.4)), V(R.x, R.y, s * (dz + 6.5)), 8, 6.5, M.ano, fr, 20);                                                     // 스루액슬 캡
   });
+  if (st.bottle) {
+    // 물병 + 케이지: base = 아래쪽 보스가 있는 튜브 표면 점, ax = 튜브 방향, n = 바깥 방향
+    const bottle = (base, ax, n) => {
+      const bg = new THREE.Group(); fr.add(bg);
+      const c0 = base.clone().addScaledVector(n, 41).addScaledVector(ax, -30), lat = pr => new THREE.LatheGeometry(pr.map(([r, y]) => new THREE.Vector2(r, y)), 36);
+      const set = m => { m.position.copy(c0); m.quaternion.setFromUnitVectors(UPY, ax); return m; };
+      set(mesh(lat([[0, 0], [30, 0], [36.5, 6], [36.5, 118], [33.5, 126], [33.5, 134], [36.5, 142], [36.5, 160], [27, 176], [19, 181]]), M.bottle, bg));
+      set(mesh(lat([[19, 180], [19.5, 196], [12, 199], [12, 209], [0, 209]]), M.black, bg));
+      // 케이지: 등판 + 병을 감싸는 고리 2개 + 아래 받침
+      const bp = mesh(new THREE.BoxGeometry(9, 150, 3), M.alu2, bg); bp.position.copy(base).addScaledVector(n, 2.2).addScaledVector(ax, 40); bp.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(V(0, 0, 1), ax, n));
+      const A = 4.5, e2 = new THREE.Vector3().crossVectors(ax, n.clone().negate()), xl = n.clone().negate().multiplyScalar(Math.cos(A / 2)).addScaledVector(e2, -Math.sin(A / 2)), yl = new THREE.Vector3().crossVectors(ax, xl);
+      [34, 104].forEach(h => { const m = mesh(new THREE.TorusGeometry(38.6, 2.1, 8, 40, A), M.alu2, bg); m.position.copy(c0).addScaledVector(ax, h); m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(xl, yl, ax)); });
+      cyl(base.clone().addScaledVector(ax, -32).addScaledVector(n, 2), c0.clone().addScaledVector(ax, -2.5).addScaledVector(n, 14), 2.6, 2.6, M.alu2, bg, 8);
+    };
+    bottle(dDT.clone().multiplyScalar(0.4 * Ldt).addScaledVector(nDT, rDT), dDT, nDT);
+    if (g.stCC > 400 && 214 < g.stCC - 60) bottle(sAx.clone().multiplyScalar(150).addScaledVector(nST, rST), sAx, nST);
+  }
   if (carbon) return;
   // 브레이크 브리지
   const bb2 = P3({ x: g.ssTop.x * 0.5 + R.x * 0.5, y: g.ssTop.y * 0.5 + R.y * 0.5 });
@@ -1007,7 +1031,15 @@ function buildDrive() {
   // 페달 (수평 유지, 매 프레임 위치만 바꿈)
   const pedal = (s) => {
     const p = new THREE.Group(); addTo(p);
-    const plat = mesh(new THREE.BoxGeometry(98, 20, 92), M.dark, p); plat.position.z = s * SPEC.pedalZ;
+    if (st.crankStyle === 'modern') {       // 클립리스: 작은 쐐기형 몸체
+      const gq = armGeo(50, 33, 21, 13, 3.5); gq.rotateX(Math.PI / 2); const m = mesh(gq, M.black, p); m.position.set(-30, 2, s * SPEC.pedalZ); m.scale.z = 1.15;
+      const pl = mesh(plateGeo(40, 46, 2.4, 6), M.steel, p); pl.rotation.x = Math.PI / 2; pl.position.set(-4, 9.4, s * SPEC.pedalZ);
+    } else {                                 // 플랫: 테두리 케이지 + 가운데 몸체 + 핀
+      const pm = st.comp === 'silver' ? M.alu2 : M.ano, z0 = s * SPEC.pedalZ;
+      [[0, -44, 96, 9], [0, 44, 96, 9], [-45, 0, 9, 92], [45, 0, 9, 92]].forEach(([x, dz, w, d]) => { const m = mesh(new THREE.BoxGeometry(w, 13, d), pm, p); m.position.set(x, 0, z0 + dz); });
+      const cb = mesh(new THREE.CylinderGeometry(11, 11, 88, 16), pm, p); cb.rotation.x = Math.PI / 2; cb.position.set(0, 0, z0);
+      [[-45, -32], [-45, 0], [-45, 32], [45, -32], [45, 0], [45, 32], [0, -44], [0, 44]].forEach(([x, dz]) => cyl(V(x, -9.5, z0 + dz), V(x, 9.5, z0 + dz), 1.7, 1.7, M.steel, p, 6));
+    }
     cyl(V(0, 0, s * (cz + 14)), V(0, 0, s * (SPEC.pedalZ + 48)), 6, 6, M.alu2, p);
     return p;
   };
@@ -1023,10 +1055,18 @@ function buildDrive() {
   const U = V(R.x + 6, R.y - rc - 24, zc + 2), Lp = V(R.x + 26, R.y - rc - 86, zc + 2);
   const rd = new THREE.Group(); addTo(rd);
   [U, Lp].forEach(p => { const pu = gear(11, p.z, 4, M.dark, rd, 3); pu.position.set(p.x, p.y, 0); });
-  const cage = mesh(new THREE.BoxGeometry(22, Math.hypot(Lp.x - U.x, Lp.y - U.y) + 34, 3), M.alu2, rd);
-  cage.position.set((U.x + Lp.x) / 2, (U.y + Lp.y) / 2, zc + 9); cage.rotation.z = Math.atan2(Lp.y - U.y, Lp.x - U.x) + Math.PI / 2;
-  const body = mesh(new THREE.BoxGeometry(26, 62, 20), M.dark, rd);
-  body.position.set(R.x - 4, R.y - 18, zc + 22); body.rotation.z = -0.25;
+  { // 케이지 양쪽 판, P 너클, 평행사변형 링크 2장, B 너클, 행어
+    const bm = st.comp === 'silver' ? M.alu : M.ano, cd = Math.hypot(Lp.x - U.x, Lp.y - U.y), ca = Math.atan2(Lp.y - U.y, Lp.x - U.x);
+    [zc - 5.2, zc + 9].forEach(z => { const m = mesh(armGeo(cd, 13.5, 11.5, 1.8, 0.5), bm, rd); m.position.set(U.x, U.y, z); m.rotation.z = ca; });
+    [U, Lp].forEach(q => cyl(V(q.x, q.y, zc - 6.5), V(q.x, q.y, zc + 11.5), 3, 3, M.steel, rd, 6));
+    const Pk = V(U.x + 5, U.y + 5, zc + 19), Bk = V(R.x + 5, R.y - 17, zc + 27);
+    zcyl(Pk, 11, 17, bm, rd, 24); zcyl(Bk, 10, 17, bm, rd, 24);
+    const ld = Math.hypot(Pk.x - Bk.x, Pk.y - Bk.y), la = Math.atan2(Pk.y - Bk.y, Pk.x - Bk.x);
+    [0, 1].forEach(i => { const m = mesh(armGeo(ld, 8.5, 8.5, 3, 0.8), bm, rd); m.position.set(Bk.x + (i ? 7 : -5), Bk.y + (i ? -3 : 3), zc + 20 + i * 8); m.rotation.z = la; });
+    cyl(V(Bk.x, Bk.y, zc + 35), V(Bk.x, Bk.y, zc + 38), 4.2, 3.8, M.steel, rd, 6);
+    const hm = mesh(armGeo(Math.hypot(Bk.x - R.x, Bk.y - R.y), 9, 8, 5, 1), M.alu2, rd); hm.position.set(R.x, R.y, SPEC.dropZ - 9); hm.rotation.z = Math.atan2(Bk.y - R.y, Bk.x - R.x);
+    cyl(V(Bk.x, Bk.y, SPEC.dropZ - 12), V(Bk.x, Bk.y, zc + 20), 4, 4, M.steel, rd, 10);
+  }
   // 체인 (체인링 앞을 감고 → 아래 풀리 → 위 풀리 → 스프라켓 뒤를 감아 → 위로 돌아옴)
   const pts = [];
   const zr = cz, zcs = zc;
@@ -1259,7 +1299,7 @@ let RB = null;   // 몸 치수
 function bodyDims() {
   const H = st.H * 10, I = st.I * 10, leg = 1.04 * I;
   return { H, I, thigh: leg * 0.51, shank: leg * 0.49, torso: 0.29 * H, upper: 0.186 * H, fore: 0.19 * H, neck: 0.075 * H, head: 0.062 * H,
-    hipW: 0.05 * H, shW: 0.098 * H, hipUp: 0.035 * H, ankleBack: 0.075 * H, ankleUp: 0.04 * H };
+    hipW: 0.05 * H, shW: 0.089 * H, hipUp: 0.035 * H, ankleBack: 0.075 * H, ankleUp: 0.04 * H };
 }
 // 2관절 IK: a(뿌리) · c(끝) · 길이 l1, l2, bend = 무릎/팔꿈치가 향할 방향
 function ik2(a, c, l1, l2, bend) {
@@ -1299,20 +1339,24 @@ function buildRider() {
   const rd = new THREE.Group(); addTo(rd); parts.rider = rd; rd.visible = riderShown();
   RB = bodyDims(); const B = RB, H = B.H, k = H / 1780, R = {};
   solveUpper();
+  const kl = k * 0.9;      // 팔다리는 조금 가늘게 (운동선수 체형)
   ['L', 'R'].forEach(q => {
-    // 허벅지: 위쪽은 빕 숏, 무릎 쪽은 맨살 / 정강이: 종아리 + 양말
-    R['thighA' + q] = limb([[0, 86], [0.12, 90], [0.4, 84], [0.66, 70]], M.bib, k);
-    R['thighB' + q] = limb([[0.66, 69], [0.85, 60], [1, 55]], M.skin, k);
-    R['shankA' + q] = limb([[0, 54], [0.14, 58], [0.32, 61], [0.55, 50], [0.74, 40]], M.skin, k);
-    R['shankB' + q] = limb([[0.74, 41], [0.9, 37], [1, 36]], M.sock, k);
-    R['knee' + q] = ball(V(), 56 * k, M.skin, rd); R['ankle' + q] = ball(V(), 37 * k, M.sock, rd); R['hip' + q] = ball(V(), 88 * k, M.bib, rd);
+    // 허벅지: 빕 숏 + 밑단 밴드 + 맨살 / 정강이: 종아리 + 긴 양말
+    R['thigh' + q] = [limb([[0, 88], [0.12, 92], [0.4, 85], [0.62, 72]], M.bib, kl), limb([[0.6, 73.5], [0.67, 71.5]], M.sole, kl), limb([[0.67, 69], [0.85, 61], [1, 56]], M.skin, kl)];
+    R['shank' + q] = [limb([[0, 55], [0.14, 58], [0.32, 60], [0.55, 49]], M.skin, kl), limb([[0.53, 51], [0.74, 42], [0.9, 38], [1, 37]], M.sock, kl)];
+    R['calf' + q] = ball(V(), 1, M.skin, rd);
+    R['knee' + q] = ball(V(), 57 * kl, M.skin, rd); R['ankle' + q] = ball(V(), 38 * kl, M.sock, rd); R['hip' + q] = ball(V(), 90 * kl, M.bib, rd);
     R['shoe' + q] = limb([[0, 22], [0.06, 36], [0.2, 43], [0.55, 47], [0.82, 43], [0.95, 30], [1, 12]], M.shoe, k);
-    // 팔: 저지 소매 + 맨살 + 장갑
-    R['upperA' + q] = limb([[0, 52], [0.25, 54], [0.5, 49]], M.jersey, k);
-    R['upperB' + q] = limb([[0.5, 47], [0.8, 42], [1, 40]], M.skin, k);
-    R['fore' + q] = limb([[0, 41], [0.22, 44], [0.6, 36], [1, 29]], M.skin, k);
-    R['elbow' + q] = ball(V(), 41 * k, M.skin, rd); R['shoulder' + q] = ball(V(), 58 * k, M.jersey, rd);
-    R['hand' + q] = ball(V(), 36 * k, M.glove, rd);
+    R['sole' + q] = limb([[0, 18], [0.08, 34], [0.25, 41], [0.6, 45], [0.85, 40], [0.96, 26], [1, 10]], M.sole, k);
+    // 팔: 저지 소매 + 소매 끝 밴드 + 맨살
+    R['upper' + q] = [limb([[0, 53], [0.25, 54], [0.46, 49]], M.jersey, kl), limb([[0.44, 51], [0.51, 49.5]], M.trim, kl), limb([[0.51, 47], [0.8, 42], [1, 40]], M.skin, kl)];
+    R['fore' + q] = limb([[0, 41], [0.22, 44], [0.6, 36], [1, 30]], M.skin, kl);
+    R['elbow' + q] = ball(V(), 41 * kl, M.skin, rd); R['shoulder' + q] = ball(V(), 55 * kl, M.jersey, rd);
+    // 손: 손바닥 + 바를 감싼 손가락 + 엄지 (장갑)
+    const hd = new THREE.Group(); rd.add(hd); R['hand' + q] = hd;
+    const palm = mesh(new THREE.SphereGeometry(33 * k, 20, 14), M.glove, hd); palm.scale.set(1.15, 0.72, 1.05);
+    const fin = mesh(new THREE.CapsuleGeometry(15 * k, 50 * k, 6, 14), M.glove, hd); fin.rotation.x = Math.PI / 2; fin.position.set(26 * k, -16 * k, 0); fin.scale.set(1, 1, 0.9);
+    const th = mesh(new THREE.CapsuleGeometry(10 * k, 26 * k, 6, 12), M.glove, hd); th.rotation.z = -1.1; th.position.set(14 * k, -6 * k, (q === 'R' ? -1 : 1) * 30 * k);
   });
   parts.R = R;
   // 몸통 (자세가 정해지면 고정): 등이 살짝 굽은 척추 곡선
@@ -1320,8 +1364,10 @@ function buildRider() {
   const p0 = hip.clone().addScaledVector(td, -78 * k), p2 = sh.clone().addScaledVector(td, 40 * k), p1 = p0.clone().lerp(p2, 0.5).addScaledVector(bk, 0.15 * B.torso);
   const spine = new THREE.QuadraticBezierCurve3(p0, p1, p2);
   const sec = (t, rz, rn) => ({ p: spine.getPoint(t), t: spine.getTangent(t), rz: rz * k, rn: rn * k });
-  loft([sec(0, 18, 14), sec(0.03, 100, 66), sec(0.1, 150, 96), sec(0.22, 162, 104), sec(0.34, 150, 98), sec(0.44, 141, 94)], M.bib, rd);
-  loft([sec(0.43, 142, 95), sec(0.56, 148, 100), sec(0.7, 162, 108), sec(0.82, 172, 104), sec(0.9, 160, 90), sec(0.955, 105, 72), sec(1, 60, 56)], M.jersey, rd);
+  loft([sec(0, 18, 14), sec(0.03, 100, 66), sec(0.1, 144, 94), sec(0.22, 154, 100), sec(0.34, 140, 94), sec(0.44, 130, 90)], M.bib, rd);
+  loft([sec(0.43, 131, 91), sec(0.56, 137, 96), sec(0.7, 152, 104), sec(0.82, 164, 100), sec(0.9, 154, 88), sec(0.955, 102, 71), sec(1, 60, 56)], M.jersey, rd);
+  loft([sec(0.425, 132.5, 92), sec(0.455, 132.5, 92.5)], M.trim, rd);                                   // 저지 밑단 밴드
+  loft([sec(0.965, 96, 68.5), sec(0.995, 66, 58.5)], M.trim, rd);                                       // 칼라
   // 목 · 머리 · 선글라스 · 헬멧
   const nd = td.clone().lerp(V(0.5, 0.87, 0), 0.6).normalize(), nb = spine.getPoint(0.97), nt = nb.clone().addScaledVector(nd, B.neck * 0.95);
   place(limb([[0, 60], [0.35, 52], [1, 54]], M.skin, k), nb, nt);
@@ -1329,7 +1375,20 @@ function buildRider() {
   const head = mesh(new THREE.SphereGeometry(hr, 36, 24), M.skin, hg); head.scale.set(0.9, 1.06, 0.74);
   const jaw = mesh(new THREE.SphereGeometry(hr * 0.62, 24, 16), M.skin, hg); jaw.position.set(hr * 0.2, -hr * 0.52, 0); jaw.scale.set(1, 0.9, 0.92);
   const lens = mesh(new THREE.SphereGeometry(hr, 36, 8, Math.PI - 1.15, 2.3, 1.3, 0.34), M.lens, hg); lens.scale.set(0.93, 1.06, 0.775);
-  const hel = mesh(new THREE.SphereGeometry(hr, 40, 20, 0, Math.PI * 2, 0, Math.PI * 0.5), M.helmet, hg); hel.position.set(-0.08 * hr, 0.2 * hr, 0); hel.rotation.z = -0.16; hel.scale.set(1.12, 1.0, 0.86);
+  // 코 · 귀
+  const nose = mesh(new THREE.SphereGeometry(hr * 0.15, 16, 12), M.skin, hg); nose.position.set(hr * 0.86, -hr * 0.2, 0); nose.scale.set(1, 1.35, 0.8);
+  [-1, 1].forEach(e => { const ear = mesh(new THREE.SphereGeometry(hr * 0.2, 14, 10), M.skin, hg); ear.position.set(-hr * 0.06, -hr * 0.12, e * hr * 0.73); ear.scale.set(0.7, 1, 0.32); });
+  // 헬멧: 셸 + 통풍구 + 턱끈
+  const hl = new THREE.Group(); hl.position.set(-0.1 * hr, 0.2 * hr, 0); hl.rotation.z = -0.16; hl.scale.set(1.16, 1.0, 0.87); hg.add(hl);
+  mesh(new THREE.SphereGeometry(hr, 40, 20, 0, Math.PI * 2, 0, Math.PI * 0.5), M.helmet, hl);
+  mesh(new THREE.TorusGeometry(hr * 0.995, hr * 0.045, 8, 48), M.helmet, hl).rotation.x = Math.PI / 2;
+  const vent = (thDeg, alDeg, len) => {
+    const th = thDeg * D, al = alDeg * D, n = V(Math.sin(th) * Math.cos(al), Math.cos(th), Math.sin(th) * Math.sin(al)), t = V(Math.cos(th) * Math.cos(al), -Math.sin(th), Math.cos(th) * Math.sin(al));
+    const m = mesh(new THREE.SphereGeometry(hr, 12, 8), M.black, hl); m.position.copy(n).multiplyScalar(hr * 0.975); m.scale.set(len, 0.05, 0.055);
+    m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(t, n, new THREE.Vector3().crossVectors(t, n)));
+  };
+  [-48, -24, 0, 24, 48].forEach(al => vent(40, al, 0.36)); [132, 156, 180, 204, 228].forEach(al => vent(44, al, 0.3)); [-70, 70, 110, -110].forEach(al => vent(62, al, 0.2));
+  [-1, 1].forEach(e => { cyl(V(0.2 * hr, 0.16 * hr, e * 0.7 * hr), V(0.28 * hr, -0.92 * hr, e * 0.3 * hr), 0.028 * hr, 0.028 * hr, M.black, hg, 6); cyl(V(-0.42 * hr, 0.1 * hr, e * 0.66 * hr), V(0.1 * hr, -0.52 * hr, e * 0.6 * hr), 0.028 * hr, 0.028 * hr, M.black, hg, 6); });
 }
 // 상체: 손이 핸들바에 닿도록 몸통 각도를 찾음 (팔은 약간 굽힘)
 function solveUpper() {
@@ -1352,15 +1411,18 @@ function poseRider(a) {
     const pitch = -(9 - 5 * Math.sin(ang)) * D, cp = Math.cos(pitch), sp = Math.sin(pitch);
     const rot = (x, y) => ball2.clone().add(V(x * cp - y * sp, x * sp + y * cp, 0)).setZ(zf);
     const hp = hip.clone().setZ(s * B.hipW), sol = ik2(hp, rot(-B.ankleBack, B.ankleUp), B.thigh, B.shank, V(1, 0.15, s * 0.07)), an = sol.end;
-    place(R['thighA' + q], hp, sol.j); place(R['thighB' + q], hp, sol.j); place(R['shankA' + q], sol.j, an); place(R['shankB' + q], sol.j, an);
+    R['thigh' + q].forEach(m => place(m, hp, sol.j)); R['shank' + q].forEach(m => place(m, sol.j, an));
+    { const d = an.clone().sub(sol.j).normalize(), c = R['calf' + q], kl = B.H / 1780 * 0.9;      // 종아리 근육 (정강이 뒤쪽)
+      c.position.copy(sol.j).lerp(an, 0.27).add(V(d.y, -d.x, 0).multiplyScalar(17 * kl)); c.quaternion.setFromUnitVectors(UPY, d); c.scale.set(47 * kl, 105 * kl, 50 * kl); }
     R['knee' + q].position.copy(sol.j); R['ankle' + q].position.copy(an); R['hip' + q].position.copy(hp);
     place(R['shoe' + q], rot(-0.106 * H, 0.02 * H), rot(0.062 * H, 0.008 * H), 1.02, 0.86);
+    place(R['sole' + q], rot(-0.104 * H, 0.02 * H - 0.016 * H), rot(0.064 * H, 0.008 * H - 0.013 * H), 0.98, 0.34);
     if (i === 0) SPEC.kneeNow = 180 - THREE.MathUtils.radToDeg(new THREE.Vector3().subVectors(hp, sol.j).angleTo(new THREE.Vector3().subVectors(sol.j, an)));
     // 팔
     const shp = sh.clone().setZ(s * B.shW), arm = ik2(shp, SPEC['hand' + s].clone(), B.upper, B.fore, V(-0.25, -1, s * 0.45));
-    place(R['upperA' + q], shp, arm.j); place(R['upperB' + q], shp, arm.j); place(R['fore' + q], arm.j, arm.end);
+    R['upper' + q].forEach(m => place(m, shp, arm.j)); place(R['fore' + q], arm.j, arm.end);
     R['elbow' + q].position.copy(arm.j); R['shoulder' + q].position.copy(shp);
-    R['hand' + q].position.copy(arm.end); R['hand' + q].scale.set(1.25, 0.82, 1);
+    R['hand' + q].position.copy(arm.end); R['hand' + q].rotation.z = st.bar === 'drop' ? -0.35 : 0.1;
   });
 }
 
@@ -1506,6 +1568,9 @@ function initUI() {
   paintParts = [segUI('#crankSeg', 'crankStyle', { is: k => st.crankStyle === k, set: k => { st.crankStyle = k; }, after: refreshMats }), segUI('#brakeSeg', 'brake', { is: k => st.brake === k, set: k => { st.brake = k; }, after: refreshMats })];
   paintBar = segUI('#barSeg', 'bar', { is: k => st.bar === k, set: k => { st.bar = k; }, after: () => { recommend(); rebuild(); } });
   $('#fender').onchange = e => { st.fender = e.target.checked; refreshMats(); };
+  $('#bottle').onchange = e => { st.bottle = e.target.checked; refreshMats(); };
+  { const JC = [['#d2cabb', '크림'], ['#27324a', '네이비'], ['#6e2430', '버건디'], ['#2f4a3a', '포레스트'], ['#c96a36', '오렌지'], ['#1e1e20', '블랙'], ['#f0efea', '화이트']], el = $('#jersey');
+    const paint = () => { el.innerHTML = JC.map(([c, n]) => `<button data-c="${c}" title="${n}" style="background:${c}" class="${c === st.jersey ? 'on' : ''}"></button>`).join(''); el.querySelectorAll('button').forEach(bt => bt.onclick = () => { st.jersey = bt.dataset.c; paint(); refreshMats(); }); }; paint(); }
   $('#decal').onchange = e => { st.decal = e.target.checked; refreshMats(); };
   document.querySelectorAll('#views button').forEach(bt => bt.onclick = () => { st.view = bt.dataset.v; document.querySelectorAll('#views button').forEach(x => x.classList.toggle('on', x === bt)); if (parts.rider) parts.rider.visible = riderShown(); frameCamera(true); });
   const tog = (id, k, fn) => { const el = $(id); el.classList.toggle('on', st[k]); el.onclick = () => { st[k] = !st[k]; el.classList.toggle('on', st[k]); fn && fn(); }; };
