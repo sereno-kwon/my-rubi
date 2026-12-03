@@ -894,23 +894,41 @@ function buildSpaceFrame() {
   cyl(htBot, htTop, rHT, rHT, mt, fr, 40);
   cyl(htTop.clone().addScaledVector(uAx, 8), htTop, rHT + 1.2, rHT + 1.2, mt, fr, 40); cyl(htBot, htBot.clone().addScaledVector(uAx, -8), rHT + 1.2, rHT + 1.2, mt, fr, 40);
   const clampP = P3(g.stTop).addScaledVector(sAx, -12); cyl(clampP, P3(g.stTop).addScaledVector(sAx, 2), rST + 2.6, rST + 2.6, M.alu2, fr);
-  // 가운데 분리 조인트 (킹핀 볼트 + 락너트)
-  const K = V(Bp.x * 0.5, Bp.y * 0.5 + 58, 0), kT = K.clone().add(V(0, 40, 0)), kB = K.clone().add(V(0, -40, 0));
-  cyl(kB.clone().add(V(0, -6, 0)), kT.clone().add(V(0, 6, 0)), 8.5, 8.5, mt, fr, 20);
-  cyl(kT.clone().add(V(0, 6, 0)), kT.clone().add(V(0, 13, 0)), 8, 7.4, M.alu2, fr, 6); cyl(kB.clone().add(V(0, -12, 0)), kB.clone().add(V(0, -6, 0)), 7, 7.6, M.steel, fr, 6);
-  // 앞 트러스: 헤드튜브 위·아래에서 킹핀으로 모이는 위·아래 현재 + 지그재그 브레이싱
-  const hT = Tp.clone().addScaledVector(uAx, 34), hB = Bp.clone().addScaledVector(uAx, -24);
-  // 뒤 트러스: 킹핀에서 시트튜브 위쪽과 BB로 벌어짐
-  const sT = sAx.clone().multiplyScalar(g.stCC * 0.86), sB = V(20, 15, 0);
+  // SST 스페이스 프레임 (실차 사진 기준): 가는 튜브가 좌우 한 쌍씩.
+  //  ① 수평 레일: 시트튜브를 헤어핀으로 감아 돌아 앞으로 나란히 뻗고 헤드튜브 아래쪽에 붙음
+  //  ② 위 대각: 헤드튜브 위쪽에서 BB 위 시트튜브 밑동까지. 레일과 만나는 곳이 가운데 조인트(킹핀)
+  //  ③ 아래 대각: 헤드튜브 밑에서 BB까지
+  //  ④ 킹핀에서 아래 대각으로 내려가는 짧은 기둥, 좌우를 잇는 가는 타이와 텐션 와이어
+  const rT = 6.3, hT = Tp.clone().addScaledVector(uAx, 30), hR = Bp.clone().addScaledVector(uAx, -34), hL = Bp.clone().addScaledVector(uAx, -6);
+  const sR = sAx.clone().multiplyScalar(hR.y / sAx.y), sD = sAx.clone().multiplyScalar(46), bL = V(24, 10, 0);
+  const kt = (hR.y - hT.y) / (sD.y - hT.y), K = hT.clone().lerp(sD, kt), zH = rHT - 3, zK = 25, zS = rST + rT + 1, zB = 31;
+  const lt = Math.min(0.9, Math.max(0.3, (K.x - hL.x) / (bL.x - hL.x))), Lm = hL.clone().lerp(bL, lt);
   [-1, 1].forEach(s => {
-    const a1 = hT.clone().setZ(s * (rHT - 3)), a2 = kT.clone().setZ(s * 10), b1 = hB.clone().setZ(s * (rHT - 3)), b2 = kB.clone().setZ(s * 10);
-    tb(a1, a2); tb(b1, b2); zig(a1, a2, b1, b2, 6);
-    const c1 = kT.clone().setZ(s * 10), c2 = sT.clone().setZ(s * (rST - 4)), d1 = kB.clone().setZ(s * 10), d2 = sB.clone().setZ(s * 22);
-    tb(c1, c2); tb(d1, d2); zig(c1, c2, d1, d2, 5);
+    const z = (p, w) => p.clone().setZ(s * w);
+    tb(z(hR, zH), z(K, zK), rT); tb(z(K, zK), z(sR, zS), rT);                 // ① 레일
+    tb(z(hT, zH), z(K, zK), rT); tb(z(K, zK), z(sD, zB), rT);                 // ② 위 대각
+    const zL = zH + (zB - zH) * lt; tb(z(hL, zH), z(Lm, zL), rT); tb(z(Lm, zL), z(bL, zB), rT);   // ③ 아래 대각
+    tb(z(K, zK), z(Lm, zL), 4.2);                                            // ④ 기둥
+    // 텐션 와이어: 앞 삼각형과 뒤 삼각형 안쪽을 가로지름
+    const w1 = hT.clone().lerp(K, 0.5), w2 = hR.clone().lerp(K, 0.45); cyl(z(w1, (zH + zK) / 2), z(w2, (zH + zK) / 2 - 1), 1.5, 1.5, M.steel, fr, 6);
+    const w3 = K.clone().lerp(sR, 0.55), w4 = K.clone().lerp(sD, 0.5); cyl(z(w3, zK + (zS - zK) * 0.55), z(w4, zK + (zB - zK) * 0.5), 1.5, 1.5, M.steel, fr, 6);
   });
-  [hT, hB].forEach(q => { const m = mesh(new THREE.TorusGeometry(rHT + 4, 6.6, 10, 24, Math.PI), mt, fr); m.position.copy(q); m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(V(0, 0, 1), P3(g.n), uAx.clone().negate())); });   // 헤어핀: 헤드튜브 앞을 감아 도는 고리
+  // 좌우 타이 (사다리꼴) · 레일 사이 X 와이어
+  const tie = (p, w, r = 3) => cyl(p.clone().setZ(-w), p.clone().setZ(w), r, r, mt, fr, 10);
+  [0.3, 0.62].forEach(t => { tie(hT.clone().lerp(K, t), zH + (zK - zH) * t); tie(hR.clone().lerp(K, t), zH + (zK - zH) * t); });
+  [0.35, 0.7].forEach(t => tie(hL.clone().lerp(bL, t), zH + (zB - zH) * t)); tie(K.clone().lerp(sD, 0.5), zK + (zB - zK) * 0.5);
+  { const a = K.clone().lerp(sR, 0.12), c = K.clone().lerp(sR, 0.88), za = zK + (zS - zK) * 0.12, zc = zK + (zS - zK) * 0.88;
+    cyl(a.clone().setZ(-za), c.clone().setZ(zc), 1.4, 1.4, M.steel, fr, 6); cyl(a.clone().setZ(za), c.clone().setZ(-zc), 1.4, 1.4, M.steel, fr, 6); }
+  // 헤어핀: 레일이 시트튜브 뒤를 감아 도는 고리
+  { const m = mesh(new THREE.TorusGeometry(zS, rT, 12, 28, Math.PI), mt, fr); m.position.copy(sR); m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(V(0, 0, 1), V(-1, 0, 0), V(0, 1, 0))); }
+  // 킹핀 (가운데 분리 조인트): 좌우 판 + 세로 볼트
+  cyl(K.clone().setZ(-zK - 2), K.clone().setZ(zK + 2), 7.5, 7.5, mt, fr, 16);
+  cyl(K.clone().add(V(0, -16, 0)), K.clone().add(V(0, 16, 0)), 6, 6, M.alu2, fr, 6); cyl(K.clone().add(V(0, 16, 0)), K.clone().add(V(0, 21, 0)), 8, 8, M.steel, fr, 6);
+  // 헤드튜브 쪽 러그: 위 대각과 레일이 붙는 자리의 짧은 가로 받침
+  [hT, hR, hL].forEach(q => cyl(q.clone().setZ(-zH - 3), q.clone().setZ(zH + 3), 6.8, 6.8, mt, fr, 14));
+  cyl(sD.clone().setZ(-zB), sD.clone().setZ(zB), 7, 7, mt, fr, 14);
   // 뒤 스윙암: BB 위 피벗, 체인스테이, 시트스테이, 모노스피어
-  const piv = V(-24, 40, 0), Sp = sAx.clone().multiplyScalar(g.stCC * 0.52), U = Sp.clone().add(V(-58, 4, 0)), clear = Math.max(40, b.rearTire / 2 + 12);
+  const piv = V(-24, 40, 0), Sp = sAx.clone().multiplyScalar((hR.y - 48) / sAx.y), U = Sp.clone().add(V(-58, 4, 0)), clear = Math.max(40, b.rearTire / 2 + 12);
   cyl(piv.clone().setZ(-30), piv.clone().setZ(30), 9, 9, M.alu2, fr, 20); tb(V(-6, 16, 0), piv, 9);
   [-1, 1].forEach(s => {
     const p0 = piv.clone().setZ(s * 26), ax = V(R.x + 14, R.y + 4, s * (dz - 3));
@@ -924,8 +942,6 @@ function buildSpaceFrame() {
   cyl(U.clone().setZ(-15), U.clone().setZ(15), 7, 7, mt, fr, 14);
   const mid = U.clone().lerp(Sp, 0.5); ball(mid, 22, M.black, fr).scale.set(1, 1.08, 1.08);                                // 모노스피어 (고무 구)
   cyl(Sp.clone().addScaledVector(mid.clone().sub(Sp).normalize(), rST - 2), mid, 15, 19, mt, fr, 20);
-  // 물병 보스 (시트튜브)
-  const nST = V(sAx.y, -sAx.x, 0); [150, 214].forEach(t => { if (t < g.stCC * 0.45) boss(sAx.clone().multiplyScalar(t).addScaledVector(nST, rST), nST, fr); });
 }
 // 리딩 링크 포크: 블레이드 끝의 피벗에서 앞으로 뻗은 링크 끝에 액슬, 링크와 크라운을 잇는 당김 로드
 function buildSpaceFork() {
