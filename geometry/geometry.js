@@ -875,6 +875,7 @@ const ICONS = {
   table: `<svg viewBox="0 0 36 36"><rect x="4" y="5" width="28" height="26" fill="#fff" stroke="${DK}" stroke-width="1.3"/><rect x="4" y="5" width="28" height="6" fill="#cfdbe8" stroke="${DK}" stroke-width="1.3"/><path d="M4 17h28M4 24h28M14 5v26" stroke="${DK}" stroke-width="1"/><path d="M18 14h10M18 21h8M18 28h11" stroke="${BL}" stroke-width="1.6"/></svg>`,
   fit: `<svg viewBox="0 0 36 36"><circle cx="18" cy="8" r="5.2" fill="#1f4f86"/><path d="M6 34c0-11 4-17 12-17s12 6 12 17z" fill="#1f4f86"/><path d="M18 18l-5 9h10z" fill="#3c7cc5"/></svg>`,
   color: `<svg viewBox="0 0 36 36"><defs><radialGradient id="cw" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient></defs><g transform="translate(18 18)">${Array.from({ length: 12 }, (_, i) => `<path d="M0 0L${(15 * Math.cos(i * 30 * D)).toFixed(2)} ${(15 * Math.sin(i * 30 * D)).toFixed(2)}A15 15 0 0 1 ${(15 * Math.cos((i + 1) * 30 * D)).toFixed(2)} ${(15 * Math.sin((i + 1) * 30 * D)).toFixed(2)}Z" fill="hsl(${i * 30},85%,52%)"/>`).join('')}<circle r="15" fill="url(#cw)"/></g></svg>`,
+  '3d': `<svg viewBox="0 0 36 36"><path d="M18 4l12 6.5v14L18 31 6 24.5v-14z" fill="#fff" stroke="${DK}" stroke-width="1.3" stroke-linejoin="round"/><path d="M6 10.5L18 17l12-6.5M18 17v14" fill="none" stroke="${DK}" stroke-width="1.3" stroke-linejoin="round"/><path d="M18 17l12-6.5v14L18 31z" fill="#5aa7ec" opacity=".55"/></svg>`,
   png: `<svg viewBox="0 0 36 36"><rect x="3" y="6" width="30" height="24" fill="#fff" stroke="${DK}" stroke-width="1.3"/><path d="M5 28l8-10 6 7 4-4 8 7z" fill="#5aa7ec"/><circle cx="25" cy="13" r="3" fill="#e0a21b"/></svg>`,
   print: `<svg viewBox="0 0 36 36"><rect x="9" y="3" width="18" height="10" fill="#fff" stroke="${DK}" stroke-width="1.3"/><rect x="3" y="12" width="30" height="13" rx="2" fill="#8c8c8c" stroke="#555"/><rect x="9" y="21" width="18" height="12" fill="#fff" stroke="${DK}" stroke-width="1.3"/><path d="M12 25h12M12 29h9" stroke="#999"/><circle cx="28" cy="16" r="1.5" fill="#6fd06f"/></svg>`,
   zoom: `<svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="11" fill="#fff" stroke="#3a6fb0" stroke-width="2.6"/><path d="M18 2v6M18 28v6M2 18h6M28 18h6" stroke="#3a6fb0" stroke-width="2.6"/><path d="M18 1l-3 4h6zM18 35l-3-4h6zM1 18l4-3v6zM35 18l-4-3v6z" fill="#3a6fb0"/></svg>`,
@@ -1400,12 +1401,18 @@ function buildBrandMenu() {
   BRANDS.forEach(br => loadBrand(br.id));
 }
 
+// 3D 보기: 지금 도면을 이 브라우저에 저장하고 3D 뷰어(/geometry/3d/)를 새 탭으로 엶. 뷰어가 같은 저장값(LS_CUR)을 읽어 3D로 세움
+function open3d() {
+  clearTimeout(saveT); lsSet(LS_CUR, bike);
+  window.open('/geometry/3d/?cur=1', '_blank');
+}
+
 // ─────────── 메뉴·툴바 ───────────
 const ROW1 = [
   ['new', '새로 만들기 (Ctrl+N)', () => newBike()], ['open', '열기 (Ctrl+O)', () => pickFile('open')], ['save', '라이브러리에 저장 (Ctrl+S)', () => saveCmd()], ['lib', '라이브러리 (Ctrl+L)', () => openDlg('lib')], '|',
   ['undo', '되돌리기 (Ctrl+Z)', () => undo()], ['redo', '다시 실행 (Ctrl+Shift+Z)', () => redo()], '|',
   ['mode', '그림 방식: 컬러 · 외곽선 · 중심선', () => cycleMode(), 'split'], ['grid', '격자 (100 mm)', () => { view.grid = !view.grid; saveView(); render(); tbState(); }], ['dims', '치수 (D: 켜고 끄기)', () => openDlg('dims')], ['table', '지오메트리 표 (T)', () => openDlg('table')], ['fit', '핏 맞추기', () => openDlg('fit')], ['color', '색상', () => openDlg('color')], '|',
-  ['png', '이미지로 저장 (PNG)', () => exportPng()], ['print', '인쇄 (Ctrl+P)', () => doPrint()], ['zoom', '화면에 맞춤 (F)', () => fit()],
+  ['png', '이미지로 저장 (PNG)', () => exportPng()], ['print', '인쇄 (Ctrl+P)', () => doPrint()], ['3d', '3D 보기 (지금 도면을 3D로, 새 탭)', () => open3d()], ['zoom', '화면에 맞춤 (F)', () => fit()],
 ];
 const ROW2 = [
   ['basic', '기본 치수', 'basic'], ['wheels', '휠', 'wheels'], ['fork', '포크', 'fork'], ['stem', '헤드셋 · 스템', 'stem'], ['bar', '핸들바', 'bar'], ['saddle', '안장', 'saddle'], ['post', '시트포스트', 'post'], ['crank', '크랭크 · 구동계', 'crank'], ['tubes', '스타일 · 튜브', 'tubes'], '|', ['compare', '비교 자전거 추가', 'compare'],
@@ -1469,6 +1476,7 @@ function buildMenus() {
     { t: '치수 보이기', k: 'D', on: () => view.dimsOn, f: () => { view.dimsOn = !view.dimsOn; saveView(); render(); tbState(); } },
     { t: '치수 설정…', f: () => openDlg('dims') },
     { t: '지오메트리 표…', k: 'T', f: () => openDlg('table') },
+    { t: '3D 보기… (새 탭)', f: () => open3d() },
     '-',
     { t: '컬러', on: () => view.mode === 'color', f: () => { view.mode = 'color'; saveView(); render(); tbState(); } },
     { t: '외곽선', on: () => view.mode === 'line', f: () => { view.mode = 'line'; saveView(); render(); tbState(); } },

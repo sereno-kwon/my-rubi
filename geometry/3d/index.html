@@ -1,0 +1,1562 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3D 바이크 뷰 · My Rubi</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M9 5h14l6 8-13 15L3 13z' fill='%239b2335'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/assets/rubi-type.css?v=20261029h">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+  "three/examples/jsm/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+  "three-gpu-pathtracer": "https://cdn.jsdelivr.net/npm/three-gpu-pathtracer@0.0.23/build/index.module.js",
+  "three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.10.0/build/index.module.js"
+} }
+</script>
+<style>
+:root { --ink: #161616; --sub: #6b6b6b; --line: #e3e1dc; --bg: #f6f5f2; --panel: #fbfaf8; --accent: #9b2335; --font: Pretendard, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { font-family: var(--font); color: var(--ink); background: var(--bg); display: flex; overflow: hidden; font-size: 13px; letter-spacing: -0.01em; -webkit-font-smoothing: antialiased; }
+button, select, input { font: inherit; color: inherit; letter-spacing: inherit; }
+
+/* 3D 화면 */
+.stage { position: relative; flex: 1; min-width: 0; background: #ecebe7; }
+.stage canvas { display: block; width: 100%; height: 100%; outline: none; touch-action: none; }
+.card { position: absolute; top: 16px; left: 16px; background: rgba(251,250,248,.92); backdrop-filter: blur(6px); border-radius: 10px; padding: 12px 16px; max-width: 460px; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+.card h1 { margin: 0; font-size: 17px; font-weight: 700; letter-spacing: -0.02em; }
+.card p { margin: 3px 0 0; color: var(--sub); font-size: 12px; }
+.ptlab { position: absolute; top: 16px; right: 16px; background: rgba(22,22,22,.86); color: #fff; border-radius: 99px; padding: 6px 13px; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ptlab[hidden] { display: none; }
+.loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--sub); pointer-events: none; }
+.bar { position: absolute; bottom: 16px; display: flex; gap: 0; background: rgba(251,250,248,.94); border-radius: 9px; padding: 3px; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.bar.left { left: 16px; } .bar.right { right: 16px; gap: 3px; }
+.bar button { border: 0; background: none; padding: 7px 12px; border-radius: 7px; cursor: pointer; font-size: 12.5px; font-weight: 600; color: #3a3a3a; white-space: nowrap; }
+.bar button:hover { background: #ebe9e4; }
+.bar button.on { background: var(--ink); color: #fff; }
+.bar svg { width: 15px; height: 15px; display: block; }
+
+/* 오른쪽 패널 */
+.panel { width: 384px; flex: none; background: var(--panel); border-left: 1px solid var(--line); overflow-y: auto; }
+.head { padding: 20px 22px 14px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--panel); z-index: 2; }
+.head .t { display: flex; align-items: center; gap: 8px; }
+.head h2 { margin: 0; font-size: 19px; font-weight: 800; letter-spacing: -0.03em; }
+.tag { font-size: 10.5px; font-weight: 700; color: var(--accent); border: 1px solid var(--accent); border-radius: 99px; padding: 1px 7px; }
+.head p { margin: 6px 0 0; color: var(--sub); font-size: 12px; line-height: 1.5; }
+.sec { padding: 16px 22px; border-bottom: 1px solid var(--line); }
+.sec h3 { margin: 0 0 10px; font-size: 11.5px; font-weight: 700; color: var(--sub); letter-spacing: 0.02em; }
+select { width: 100%; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; font-size: 13.5px; font-weight: 600; }
+.mdesc { margin: 8px 0 0; color: var(--sub); font-size: 12px; }
+.seg { display: flex; flex-wrap: wrap; gap: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #fff; }
+.seg button { flex: 1 1 auto; border: 0; border-right: 1px solid var(--line); background: none; padding: 8px 6px; cursor: pointer; font-weight: 600; font-size: 12.5px; position: relative; min-width: 54px; }
+.seg button:last-child { border-right: 0; }
+.seg button:hover { background: #f1efeb; }
+.seg button.on { background: var(--ink); color: #fff; }
+.seg button .star { color: #c58a1a; margin-left: 2px; }
+.seg button.on .star { color: #f2c35a; }
+.note { margin: 8px 0 0; font-size: 11.5px; color: var(--sub); line-height: 1.55; }
+.rng { display: grid; grid-template-columns: 44px 1fr 66px; align-items: center; gap: 10px; margin: 4px 0; }
+.rng label { font-weight: 600; font-size: 12.5px; }
+.rng input[type=range] { width: 100%; accent-color: var(--ink); }
+.rng output { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+.kv { display: grid; grid-template-columns: 1fr auto; row-gap: 6px; column-gap: 12px; font-size: 12.5px; }
+.kv span:nth-child(odd) { color: var(--sub); }
+.kv span:nth-child(even) { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.kv .ok { color: #2d7a4b; } .kv .warn { color: #b2632a; }
+.sw { display: flex; flex-wrap: wrap; gap: 7px; }
+.sw button { width: 28px; height: 28px; border-radius: 50%; border: 1px solid rgba(0,0,0,.12); cursor: pointer; padding: 0; }
+.sw button.on { outline: 2px solid var(--ink); outline-offset: 2px; }
+.sw label { width: 28px; height: 28px; border-radius: 50%; border: 1px dashed #aaa; display: flex; align-items: center; justify-content: center; cursor: pointer; position: relative; overflow: hidden; font-size: 15px; color: #777; }
+.sw label input { position: absolute; opacity: 0; inset: 0; cursor: pointer; }
+.cname { font-size: 12px; color: var(--sub); margin: 8px 0 12px; }
+.sub { margin: 12px 0 6px; font-size: 11.5px; font-weight: 600; color: var(--sub); }
+.chk { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-weight: 600; font-size: 12.5px; cursor: pointer; }
+.chk input { accent-color: var(--ink); width: 15px; height: 15px; }
+table.geo { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+table.geo td { padding: 5px 0; border-bottom: 1px solid #efede8; }
+table.geo td:last-child { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.foot { padding: 14px 22px 26px; color: var(--sub); font-size: 11px; line-height: 1.6; }
+.foot a { color: inherit; }
+@media (max-width: 860px) {
+  body { flex-direction: column; overflow: auto; }
+  .stage { flex: none; height: 62vh; }
+  .panel { width: 100%; border-left: 0; overflow: visible; }
+  .head { position: static; }
+  .bar.right button.lbl { display: none; }
+}
+</style>
+</head>
+<body>
+<main class="stage" id="stage">
+  <div class="loading" id="loading">3D 화면을 준비하는 중…</div>
+  <div class="ptlab" id="ptLab" hidden></div>
+  <div class="card"><h1 id="cTitle">Crust</h1><p id="cSub"></p></div>
+  <div class="bar left" id="views">
+    <button data-v="angled" class="on">사선</button><button data-v="side">측면</button><button data-v="front">정면</button><button data-v="top">위</button><button data-v="drive">구동계</button>
+  </div>
+  <div class="bar right">
+    <button id="tPedal" class="lbl">페달링</button>
+    <button id="tRider" class="lbl on">라이더</button>
+    <button id="tGrid" class="lbl">그리드</button>
+    <button id="tStill" title="멈춘 화면을 빛 계산으로 정밀하게 다시 그립니다">고화질</button>
+    <button id="tShot" title="이미지로 저장"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.6"/></svg></button>
+    <button id="tFull" title="전체 화면"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+  </div>
+</main>
+
+<aside class="panel">
+  <div class="head">
+    <div class="t"><h2>3D 바이크 뷰</h2><span class="tag">Prototype</span></div>
+    <p>지오메트리 앱의 제조사 수치로 프레임을 세우고, 키와 인심으로 라이더를 앉혀 봅니다.</p>
+  </div>
+  <section class="sec">
+    <h3>브랜드 · 모델</h3>
+    <div class="seg" id="brandSeg" style="margin-bottom:10px"><button data-k="crust">크러스트</button><button data-k="parlee">팔리 사이클</button><button data-k="cur" hidden>지금 도면</button></div>
+    <select id="model"></select>
+    <p class="mdesc" id="mdesc"></p>
+  </section>
+  <section class="sec">
+    <h3>사이즈</h3>
+    <div class="seg" id="sizes"></div>
+    <p class="note" id="recNote"></p>
+  </section>
+  <section class="sec">
+    <h3>라이더</h3>
+    <div class="rng"><label for="rH">키</label><input type="range" id="rH" min="150" max="200" step="1"><output id="oH"></output></div>
+    <div class="rng"><label for="rI">인심</label><input type="range" id="rI" min="66" max="96" step="0.5"><output id="oI"></output></div>
+    <div class="kv" id="fit" style="margin-top:12px"></div>
+    <p class="note">안장 높이는 인심 × 0.883(BB 중심 기준)으로 맞춘 예시입니다. 실제 피팅값이 아닙니다.</p>
+  </section>
+  <section class="sec">
+    <h3>컬러</h3>
+    <div class="sw" id="swatch"></div>
+    <div class="cname" id="cname"></div>
+    <div class="sub">도장</div>
+    <div class="seg" id="finish"><button data-k="gloss">유광</button><button data-k="matte">무광</button><button data-k="metal">메탈릭</button></div>
+    <div class="sub">부품</div>
+    <div class="seg" id="comp"><button data-k="silver">실버</button><button data-k="black">블랙</button></div>
+    <div class="sub">타이어 · 안장</div>
+    <div class="seg" id="tire"><button data-k="black">블랙 월</button><button data-k="tan">탄 월</button><button data-k="brown">브라운 안장</button><button data-k="blacks">블랙 안장</button></div>
+  </section>
+  <section class="sec">
+    <h3>부품</h3>
+    <div class="sub" style="margin-top:0">핸들바</div>
+    <div class="seg" id="barSeg"><button data-k="drop">드롭</button><button data-k="flat">플랫</button><button data-k="riser">라이저</button><button data-k="swept">스웹트</button></div>
+    <div class="sub">크랭크</div>
+    <div class="seg" id="crankSeg"><button data-k="classic">클래식 5암</button><button data-k="cnc">CNC 다이렉트</button><button data-k="modern">모던 4암</button></div>
+    <div class="sub">브레이크</div>
+    <div class="seg" id="brakeSeg"><button data-k="rim">림 (캔틸레버)</button><button data-k="mech">디스크 기계식</button><button data-k="hyd">디스크 유압식</button></div>
+    <label class="chk"><input type="checkbox" id="fender"> 펜더 · 리어 랙</label>
+    <label class="chk"><input type="checkbox" id="decal" checked> 다운튜브 레터링</label>
+  </section>
+  <section class="sec">
+    <h3>지오메트리</h3>
+    <table class="geo" id="geo"></table>
+  </section>
+  <div class="foot" id="foot"></div>
+</aside>
+
+<script type="application/json" id="brandData">{"crust":{"brand":"Crust Bikes","collected":"2026-11-09","models":[{"model":"Evasion","year":null,"category":"touring","variant":null,"trims":null,"wheel":559,"tire":76,"source":"https://crustbikes.com/products/evasion","sizes":[{"size":"Step-Through","stack":537,"reach":367,"ht":117,"ha":69.5,"sa":74.5,"saEff":false,"st":466,"stType":"ct","ett":520,"cs":431,"bbDrop":64,"bbHeight":292,"wb":1018,"rake":45,"trail":85,"forkLen":385,"standover":695,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"Small","stack":537,"reach":367,"ht":117,"ha":69.5,"sa":74.5,"saEff":false,"st":466,"stType":"ct","ett":520,"cs":431,"bbDrop":64,"bbHeight":292,"wb":1018,"rake":45,"trail":85,"forkLen":385,"standover":750,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"Medium","stack":553,"reach":377,"ht":132,"ha":70,"sa":74,"saEff":false,"st":499,"stType":"ct","ett":540,"cs":431,"bbDrop":64,"bbHeight":292,"wb":1030,"rake":45,"trail":85,"forkLen":385,"standover":777,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"Extra Medium","stack":576,"reach":382,"ht":153,"ha":71,"sa":73,"saEff":false,"st":540,"stType":"ct","ett":560,"cs":431,"bbDrop":64,"bbHeight":292,"wb":1032,"rake":45,"trail":85,"forkLen":385,"standover":806,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"Large","stack":599,"reach":395,"ht":176,"ha":71,"sa":73,"saEff":false,"st":573,"stType":"ct","ett":580,"cs":431,"bbDrop":64,"bbHeight":292,"wb":1053,"rake":45,"trail":85,"forkLen":385,"standover":835,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"Extra Large","stack":628,"reach":406,"ht":208,"ha":71,"sa":73,"saEff":false,"st":625,"stType":"ct","ett":600,"cs":431,"bbDrop":64,"bbHeight":292,"wb":1074,"rake":45,"trail":85,"forkLen":385,"standover":873,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null}]},{"model":"Evasion Trail 140","year":null,"category":"hardtail","variant":null,"trims":null,"wheel":559,"tire":76,"source":"https://crustbikes.com/products/evasion-trail","sizes":[{"size":"Small","stack":542,"reach":430,"ht":125,"ha":70,"sa":74,"saEff":false,"st":447,"stType":"ct","ett":590,"cs":431,"bbDrop":55,"bbHeight":300,"wb":null,"rake":45,"trail":82,"forkLen":385,"standover":675,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"Medium","stack":575,"reach":443,"ht":155,"ha":71,"sa":73,"saEff":false,"st":525,"stType":"ct","ett":620,"cs":431,"bbDrop":55,"bbHeight":300,"wb":null,"rake":45,"trail":75,"forkLen":385,"standover":723,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"Large","stack":622,"reach":458,"ht":205,"ha":71,"sa":73,"saEff":false,"st":605,"stType":"ct","ett":640,"cs":431,"bbDrop":55,"bbHeight":300,"wb":null,"rake":45,"trail":75,"forkLen":385,"standover":796,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null}]},{"model":"Evasion Lite","year":null,"category":"touring","variant":null,"trims":null,"wheel":584,"tire":71,"source":"https://crustbikes.com/products/evasion-lite","sizes":[{"size":"Small","stack":530,"reach":370,"ht":118,"ha":69.5,"sa":74.5,"saEff":false,"st":466,"stType":"ct","ett":520,"cs":431,"bbDrop":64,"bbHeight":295,"wb":1023,"rake":49,"trail":82,"forkLen":400,"standover":755,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"Medium","stack":545,"reach":382,"ht":133,"ha":70,"sa":74,"saEff":false,"st":499,"stType":"ct","ett":540,"cs":431,"bbDrop":64,"bbHeight":295,"wb":1035,"rake":49,"trail":79,"forkLen":400,"standover":780,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"Extra Medium","stack":570,"reach":385,"ht":154,"ha":71,"sa":73,"saEff":false,"st":540,"stType":"ct","ett":560,"cs":431,"bbDrop":64,"bbHeight":295,"wb":1037,"rake":49,"trail":72,"forkLen":400,"standover":810,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"Large","stack":590,"reach":400,"ht":177,"ha":71,"sa":73,"saEff":false,"st":573,"stType":"ct","ett":580,"cs":431,"bbDrop":64,"bbHeight":295,"wb":1057,"rake":49,"trail":72,"forkLen":400,"standover":837,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"Extra Large","stack":620,"reach":410,"ht":209,"ha":71,"sa":73,"saEff":false,"st":625,"stType":"ct","ett":600,"cs":431,"bbDrop":64,"bbHeight":295,"wb":1080,"rake":49,"trail":72,"forkLen":400,"standover":878,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null}]},{"model":"Bombora","year":null,"category":"gravel","variant":null,"trims":null,"wheel":584,"tire":58,"source":"https://crustbikes.com/collections/bikes/products/bombora","sizes":[{"size":"XS","stack":540,"reach":365,"ht":121,"ha":69.5,"sa":74.5,"saEff":false,"st":456,"stType":"ct","ett":520,"cs":425,"bbDrop":64,"bbHeight":290,"wb":1008,"rake":48,"trail":81,"forkLen":395,"standover":747,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"Small","stack":553,"reach":378,"ht":132,"ha":70,"sa":74,"saEff":false,"st":502,"stType":"ct","ett":540,"cs":425,"bbDrop":64,"bbHeight":290,"wb":1020,"rake":48,"trail":78,"forkLen":395,"standover":775,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"Medium","stack":576,"reach":382,"ht":153,"ha":71,"sa":73,"saEff":false,"st":543,"stType":"ct","ett":560,"cs":425,"bbDrop":64,"bbHeight":290,"wb":1023,"rake":48,"trail":71,"forkLen":395,"standover":804,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"Large","stack":599,"reach":395,"ht":177,"ha":71,"sa":73,"saEff":false,"st":574,"stType":"ct","ett":580,"cs":425,"bbDrop":64,"bbHeight":290,"wb":1043,"rake":48,"trail":71,"forkLen":395,"standover":832,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"XL","stack":628,"reach":406,"ht":208,"ha":71,"sa":73,"saEff":false,"st":629,"stType":"ct","ett":600,"cs":425,"bbDrop":64,"bbHeight":290,"wb":1064,"rake":48,"trail":71,"forkLen":395,"standover":872,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"XXL","stack":660,"reach":416,"ht":241,"ha":71,"sa":73,"saEff":false,"st":670,"stType":"ct","ett":620,"cs":425,"bbDrop":64,"bbHeight":290,"wb":1085,"rake":48,"trail":71,"forkLen":395,"standover":907,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null}]},{"model":"Celos Bombora","year":null,"category":"gravel","variant":null,"trims":null,"wheel":584,"tire":58,"source":"https://crustbikes.com/products/celos-bombora","sizes":[{"size":"XS","stack":540,"reach":365,"ht":121,"ha":69.5,"sa":74.5,"saEff":false,"st":456,"stType":"ct","ett":520,"cs":425,"bbDrop":64,"bbHeight":290,"wb":1008,"rake":48,"trail":81,"forkLen":null,"standover":747,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"Small","stack":553,"reach":378,"ht":132,"ha":70,"sa":74,"saEff":false,"st":502,"stType":"ct","ett":540,"cs":425,"bbDrop":64,"bbHeight":290,"wb":1020,"rake":48,"trail":78,"forkLen":null,"standover":775,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"Medium","stack":576,"reach":382,"ht":153,"ha":71,"sa":73,"saEff":false,"st":543,"stType":"ct","ett":560,"cs":425,"bbDrop":64,"bbHeight":290,"wb":1023,"rake":48,"trail":71,"forkLen":null,"standover":804,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"Large","stack":599,"reach":395,"ht":177,"ha":71,"sa":73,"saEff":false,"st":574,"stType":"ct","ett":580,"cs":425,"bbDrop":64,"bbHeight":290,"wb":1043,"rake":48,"trail":71,"forkLen":null,"standover":832,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"XL","stack":628,"reach":406,"ht":208,"ha":71,"sa":73,"saEff":false,"st":629,"stType":"ct","ett":600,"cs":425,"bbDrop":64,"bbHeight":290,"wb":1064,"rake":48,"trail":71,"forkLen":null,"standover":872,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"XXL","stack":660,"reach":416,"ht":241,"ha":71,"sa":73,"saEff":false,"st":670,"stType":"ct","ett":620,"cs":425,"bbDrop":64,"bbHeight":290,"wb":1085,"rake":48,"trail":71,"forkLen":null,"standover":907,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null}]},{"model":"ENVE Bombora","year":null,"category":"gravel","variant":null,"trims":null,"wheel":584,"tire":58,"source":"https://crustbikes.com/products/crust-x-enve-bombora","sizes":[{"size":"XS","stack":540,"reach":365,"ht":121,"ha":69.5,"sa":74.5,"saEff":false,"st":456,"stType":"ct","ett":520,"cs":425,"bbDrop":64,"bbHeight":290,"wb":1008,"rake":49,"trail":null,"forkLen":398,"standover":747,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"Small","stack":553,"reach":378,"ht":132,"ha":70,"sa":74,"saEff":false,"st":502,"stType":"ct","ett":540,"cs":425,"bbDrop":64,"bbHeight":290,"wb":1020,"rake":49,"trail":null,"forkLen":398,"standover":775,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"Medium","stack":576,"reach":382,"ht":153,"ha":71,"sa":73,"saEff":false,"st":543,"stType":"ct","ett":560,"cs":425,"bbDrop":64,"bbHeight":290,"wb":1023,"rake":49,"trail":null,"forkLen":398,"standover":804,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"Large","stack":599,"reach":395,"ht":177,"ha":71,"sa":73,"saEff":false,"st":574,"stType":"ct","ett":580,"cs":425,"bbDrop":64,"bbHeight":290,"wb":1043,"rake":49,"trail":null,"forkLen":398,"standover":832,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"XL","stack":628,"reach":406,"ht":208,"ha":71,"sa":73,"saEff":false,"st":629,"stType":"ct","ett":600,"cs":425,"bbDrop":64,"bbHeight":290,"wb":1064,"rake":49,"trail":null,"forkLen":398,"standover":872,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"XXL","stack":660,"reach":416,"ht":241,"ha":71,"sa":73,"saEff":false,"st":670,"stType":"ct","ett":620,"cs":425,"bbDrop":64,"bbHeight":290,"wb":1085,"rake":49,"trail":null,"forkLen":398,"standover":907,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null}]},{"model":"Florida Man","year":null,"category":"gravel","variant":null,"trims":null,"wheel":584,"tire":null,"source":"https://crustbikes.com/products/florida-man","sizes":[{"size":"XS","stack":540,"reach":365,"ht":121,"ha":69.5,"sa":74.5,"saEff":false,"st":456,"stType":"ct","ett":520,"cs":425,"bbDrop":64,"bbHeight":290,"wb":1008,"rake":48,"trail":81,"forkLen":395,"standover":747,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"Small","stack":553,"reach":378,"ht":132,"ha":70,"sa":74,"saEff":false,"st":502,"stType":"ct","ett":540,"cs":425,"bbDrop":64,"bbHeight":290,"wb":1020,"rake":48,"trail":78,"forkLen":395,"standover":775,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"Medium","stack":576,"reach":382,"ht":153,"ha":71,"sa":73,"saEff":false,"st":543,"stType":"ct","ett":560,"cs":425,"bbDrop":64,"bbHeight":290,"wb":1023,"rake":48,"trail":71,"forkLen":395,"standover":804,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"Large","stack":599,"reach":395,"ht":177,"ha":71,"sa":73,"saEff":false,"st":574,"stType":"ct","ett":580,"cs":425,"bbDrop":64,"bbHeight":290,"wb":1043,"rake":48,"trail":71,"forkLen":395,"standover":832,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"XL","stack":628,"reach":406,"ht":208,"ha":71,"sa":73,"saEff":false,"st":629,"stType":"ct","ett":600,"cs":425,"bbDrop":64,"bbHeight":290,"wb":1064,"rake":48,"trail":71,"forkLen":395,"standover":872,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"XXL","stack":660,"reach":416,"ht":241,"ha":71,"sa":73,"saEff":false,"st":670,"stType":"ct","ett":620,"cs":425,"bbDrop":64,"bbHeight":290,"wb":1085,"rake":48,"trail":71,"forkLen":395,"standover":907,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null}]},{"model":"Lightning Bolt","year":null,"category":"road","variant":null,"trims":["Lightning Bolt Canti","Single Speed Lightning Bolt"],"wheel":584,"tire":48,"source":"https://crustbikes.com/products/lightning-bolt-canti","sizes":[{"size":"XS","stack":515,"reach":363,"ht":114,"ha":72,"sa":73,"saEff":false,"st":535,"stType":"ct","ett":null,"cs":425,"bbDrop":64,"bbHeight":279,"wb":998,"rake":65,"trail":42,"forkLen":null,"standover":775,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"Small","stack":529,"reach":373,"ht":129,"ha":72,"sa":73,"saEff":false,"st":550,"stType":"ct","ett":null,"cs":425,"bbDrop":64,"bbHeight":279,"wb":1013,"rake":65,"trail":42,"forkLen":null,"standover":789,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"Medium","stack":555,"reach":370,"ht":152,"ha":73,"sa":72,"saEff":false,"st":580,"stType":"ct","ett":null,"cs":425,"bbDrop":64,"bbHeight":279,"wb":1008,"rake":65,"trail":37,"forkLen":null,"standover":815,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"Large","stack":584,"reach":385,"ht":182,"ha":73,"sa":72,"saEff":false,"st":610,"stType":"ct","ett":null,"cs":425,"bbDrop":64,"bbHeight":279,"wb":1032,"rake":65,"trail":37,"forkLen":null,"standover":844,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"XL","stack":610,"reach":392,"ht":210,"ha":73,"sa":72,"saEff":false,"st":640,"stType":"ct","ett":null,"cs":425,"bbDrop":64,"bbHeight":279,"wb":1047,"rake":65,"trail":37,"forkLen":null,"standover":870,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null}]},{"model":"Romanceür","year":null,"category":"touring","variant":null,"trims":["Disc","Canti"],"wheel":584,"tire":48,"source":"https://crustbikes.com/collections/all/products/a-romantic-tale-the-romanceur","sizes":[{"size":"XS","stack":517,"reach":365,"ht":106,"ha":72,"sa":73,"saEff":false,"st":505,"stType":"cc","ett":null,"cs":450,"bbDrop":65,"bbHeight":275,"wb":1025,"rake":65,"trail":42,"forkLen":null,"standover":772,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"Small","stack":521,"reach":370,"ht":113,"ha":72,"sa":73,"saEff":false,"st":520,"stType":"cc","ett":null,"cs":450,"bbDrop":65,"bbHeight":275,"wb":1035,"rake":65,"trail":42,"forkLen":null,"standover":786,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"Medium","stack":551,"reach":374,"ht":135,"ha":73,"sa":72,"saEff":false,"st":550,"stType":"cc","ett":null,"cs":450,"bbDrop":65,"bbHeight":275,"wb":1039,"rake":65,"trail":37,"forkLen":null,"standover":812,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"Large","stack":580,"reach":387,"ht":165,"ha":73,"sa":72,"saEff":false,"st":580,"stType":"cc","ett":null,"cs":450,"bbDrop":65,"bbHeight":275,"wb":1057,"rake":65,"trail":37,"forkLen":null,"standover":841,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"XL","stack":600,"reach":389,"ht":186,"ha":73,"sa":72,"saEff":false,"st":600,"stType":"cc","ett":null,"cs":450,"bbDrop":65,"bbHeight":275,"wb":1067,"rake":65,"trail":37,"forkLen":null,"standover":860,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"XXL","stack":618,"reach":391,"ht":204,"ha":73,"sa":72,"saEff":false,"st":620,"stType":"cc","ett":null,"cs":450,"bbDrop":65,"bbHeight":275,"wb":1072,"rake":65,"trail":37,"forkLen":null,"standover":879,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null}]},{"model":"Nor'Easter","year":null,"category":"gravel","variant":null,"trims":["Disc","Canti"],"wheel":584,"tire":71,"source":"https://crustbikes.com/products/noreaster","sizes":[{"size":"Small","stack":538,"reach":390,"ht":105,"ha":72,"sa":74,"saEff":false,"st":520,"stType":"cc","ett":null,"cs":460,"bbDrop":73,"bbHeight":283,"wb":1064,"rake":65,"trail":43,"forkLen":null,"standover":802,"wheel":559,"tire":71,"crank":null,"stem":null,"bar":null},{"size":"Medium","stack":555,"reach":395,"ht":123,"ha":72,"sa":73,"saEff":false,"st":550,"stType":"cc","ett":null,"cs":460,"bbDrop":73,"bbHeight":283,"wb":1074,"rake":65,"trail":49,"forkLen":null,"standover":823,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"Large","stack":584,"reach":406,"ht":149,"ha":73,"sa":73,"saEff":false,"st":580,"stType":"cc","ett":null,"cs":460,"bbDrop":73,"bbHeight":283,"wb":1084,"rake":65,"trail":49,"forkLen":null,"standover":852,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"XL","stack":621,"reach":410,"ht":168,"ha":73,"sa":73,"saEff":false,"st":620,"stType":"cc","ett":null,"cs":485,"bbDrop":82,"bbHeight":293,"wb":1120,"rake":65,"trail":48,"forkLen":null,"standover":899,"wheel":622,"tire":66,"crank":null,"stem":null,"bar":null}]},{"model":"Scapegoat","year":null,"category":"touring","variant":null,"trims":null,"wheel":584,"tire":null,"source":"https://crustbikes.com/products/scapegoat","sizes":[{"size":"Small","stack":563,"reach":376,"ht":110,"ha":71,"sa":72,"saEff":false,"st":430,"stType":"ct","ett":560,"cs":451,"bbDrop":58,"bbHeight":310,"wb":1048,"rake":48,"trail":77,"forkLen":432,"standover":745,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"Medium","stack":594,"reach":396,"ht":143,"ha":71,"sa":72,"saEff":false,"st":470,"stType":"ct","ett":590,"cs":451,"bbDrop":58,"bbHeight":310,"wb":1079,"rake":48,"trail":77,"forkLen":432,"standover":778,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"Large","stack":637,"reach":412,"ht":188,"ha":71,"sa":72,"saEff":false,"st":520,"stType":"ct","ett":620,"cs":451,"bbDrop":58,"bbHeight":310,"wb":1110,"rake":48,"trail":77,"forkLen":432,"standover":822,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"Extra Large","stack":667,"reach":433,"ht":220,"ha":71,"sa":72,"saEff":false,"st":560,"stType":"ct","ett":650,"cs":451,"bbDrop":58,"bbHeight":310,"wb":1140,"rake":48,"trail":77,"forkLen":432,"standover":857,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null}]},{"model":"Wombat","year":null,"category":"hardtail","variant":null,"trims":["Wombat","Geared Wombat"],"wheel":584,"tire":66,"source":"https://crustbikes.com/products/wombat","sizes":[{"size":"Extra Small","stack":515,"reach":377,"ht":86,"ha":69,"sa":72,"saEff":false,"st":341,"stType":"cc","ett":545,"cs":431,"bbDrop":50,"bbHeight":309,"wb":1032,"rake":45,"trail":89,"forkLen":null,"standover":692,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"Small","stack":530,"reach":393,"ht":102,"ha":69,"sa":72,"saEff":false,"st":392,"stType":"cc","ett":565,"cs":431,"bbDrop":50,"bbHeight":309,"wb":1053,"rake":45,"trail":89,"forkLen":null,"standover":735,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"Medium","stack":541,"reach":409,"ht":114,"ha":69,"sa":72,"saEff":false,"st":443,"stType":"cc","ett":585,"cs":431,"bbDrop":50,"bbHeight":309,"wb":1074,"rake":45,"trail":89,"forkLen":null,"standover":775,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"Large","stack":560,"reach":418,"ht":134,"ha":69,"sa":72,"saEff":false,"st":493,"stType":"cc","ett":600,"cs":431,"bbDrop":50,"bbHeight":309,"wb":1090,"rake":45,"trail":89,"forkLen":null,"standover":817,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"Extra Large","stack":583,"reach":426,"ht":159,"ha":69,"sa":72,"saEff":false,"st":544,"stType":"cc","ett":615,"cs":431,"bbDrop":50,"bbHeight":309,"wb":1106,"rake":45,"trail":89,"forkLen":null,"standover":859,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null}]},{"model":"Desert Brat","year":"2027","category":"hardtail","variant":null,"trims":null,"wheel":622,"tire":66,"source":"https://bikeinsights.com/bikes/6a6adddd098ed6001a7a3db6-crust-bikes-desert-brat","sizes":[{"size":"SM","stack":580,"reach":395,"ht":140,"ha":68,"sa":74,"saEff":false,"st":430,"stType":"ct","ett":558,"cs":450,"bbDrop":62,"bbHeight":null,"wb":1102,"rake":52,"trail":null,"forkLen":432,"standover":800,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"MD","stack":602,"reach":420,"ht":160,"ha":68,"sa":74,"saEff":false,"st":450,"stType":"ct","ett":587,"cs":450,"bbDrop":62,"bbHeight":null,"wb":1134,"rake":52,"trail":null,"forkLen":432,"standover":820,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"XM","stack":632,"reach":433,"ht":200,"ha":68,"sa":74,"saEff":false,"st":470,"stType":"ct","ett":615,"cs":450,"bbDrop":62,"bbHeight":null,"wb":1166,"rake":52,"trail":null,"forkLen":432,"standover":840,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"LG","stack":660,"reach":458,"ht":225,"ha":68,"sa":74,"saEff":false,"st":510,"stType":"ct","ett":645,"cs":450,"bbDrop":62,"bbHeight":null,"wb":1200,"rake":52,"trail":null,"forkLen":432,"standover":875,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"XL","stack":682,"reach":480,"ht":245,"ha":68,"sa":74,"saEff":false,"st":530,"stType":"ct","ett":675,"cs":450,"bbDrop":62,"bbHeight":null,"wb":1231,"rake":52,"trail":null,"forkLen":432,"standover":890,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null}]},{"model":"Dakar","year":"2025","category":"hardtail","variant":null,"trims":null,"wheel":559,"tire":61,"source":"https://bikeinsights.com/bikes/6a272bfe31b936001b491f38-crust-bikes-dakar","sizes":[{"size":"Small","stack":588,"reach":437,"ht":120,"ha":68,"sa":74,"saEff":false,"st":465,"stType":"ct","ett":610,"cs":420,"bbDrop":36,"bbHeight":null,"wb":null,"rake":41,"trail":null,"forkLen":500,"standover":790,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"Medium","stack":610,"reach":450,"ht":144,"ha":68,"sa":74,"saEff":false,"st":530,"stType":"ct","ett":630,"cs":420,"bbDrop":36,"bbHeight":null,"wb":null,"rake":41,"trail":null,"forkLen":500,"standover":835,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"Large","stack":630,"reach":475,"ht":165,"ha":68,"sa":74,"saEff":false,"st":575,"stType":"ct","ett":660,"cs":420,"bbDrop":36,"bbHeight":null,"wb":null,"rake":41,"trail":null,"forkLen":500,"standover":865,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null}]},{"model":"Derecho","year":null,"category":"gravel","variant":null,"trims":null,"wheel":622,"tire":64,"source":"https://bikepacking.com/news/crust-bikes-derecho-intro/","sizes":[{"size":"Medium","stack":602,"reach":375,"ht":153,"ha":71,"sa":73,"saEff":false,"st":543,"stType":"ct","ett":560,"cs":431,"bbDrop":70,"bbHeight":304,"wb":1034,"rake":48,"trail":78,"forkLen":null,"standover":830,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"Large","stack":625,"reach":388,"ht":177,"ha":71,"sa":73,"saEff":false,"st":574,"stType":"ct","ett":580,"cs":431,"bbDrop":70,"bbHeight":304,"wb":1055,"rake":48,"trail":78,"forkLen":null,"standover":860,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"XL","stack":655,"reach":400,"ht":208,"ha":71,"sa":73,"saEff":false,"st":630,"stType":"ct","ett":600,"cs":431,"bbDrop":70,"bbHeight":304,"wb":1076,"rake":48,"trail":78,"forkLen":null,"standover":905,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null}]},{"model":"EPO","year":null,"category":"road","variant":null,"trims":null,"wheel":622,"tire":38,"source":"https://crustbikes.com/products/epo","sizes":[{"size":"XS","stack":525,"reach":368,"ht":110,"ha":71,"sa":74,"saEff":false,"st":510,"stType":"ct","ett":520,"cs":420,"bbDrop":80,"bbHeight":265,"wb":975,"rake":47,"trail":71,"forkLen":382,"standover":755,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"Small","stack":544,"reach":382,"ht":115,"ha":71,"sa":74,"saEff":false,"st":525,"stType":"ct","ett":540,"cs":420,"bbDrop":80,"bbHeight":265,"wb":997,"rake":47,"trail":71,"forkLen":382,"standover":768,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"Medium","stack":566,"reach":391,"ht":134,"ha":71.5,"sa":73.5,"saEff":false,"st":560,"stType":"ct","ett":560,"cs":420,"bbDrop":80,"bbHeight":265,"wb":1008,"rake":47,"trail":68,"forkLen":382,"standover":795,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"Large","stack":605,"reach":395,"ht":163,"ha":72,"sa":73,"saEff":false,"st":590,"stType":"ct","ett":580,"cs":420,"bbDrop":80,"bbHeight":265,"wb":1019,"rake":47,"trail":64,"forkLen":382,"standover":826,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"XL","stack":624,"reach":408,"ht":187,"ha":72,"sa":73,"saEff":false,"st":620,"stType":"ct","ett":600,"cs":420,"bbDrop":80,"bbHeight":265,"wb":1037,"rake":47,"trail":64,"forkLen":382,"standover":851,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"XXL","stack":646,"reach":433,"ht":210,"ha":72,"sa":73,"saEff":false,"st":640,"stType":"ct","ett":620,"cs":420,"bbDrop":80,"bbHeight":265,"wb":1071,"rake":47,"trail":64,"forkLen":382,"standover":872,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null}]},{"model":"Malocchio","year":null,"category":"road","variant":null,"trims":null,"wheel":622,"tire":null,"source":"https://crustbikes.com/products/malocchio","sizes":[{"size":"49","stack":497,"reach":353,"ht":100,"ha":71.5,"sa":72.5,"saEff":false,"st":491,"stType":"cc","ett":null,"cs":405,"bbDrop":64,"bbHeight":266,"wb":953,"rake":52,"trail":57,"forkLen":null,"standover":749,"wheel":584,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"51","stack":516,"reach":359,"ht":120,"ha":71.5,"sa":72.5,"saEff":false,"st":510,"stType":"cc","ett":null,"cs":405,"bbDrop":64,"bbHeight":266,"wb":965,"rake":52,"trail":57,"forkLen":null,"standover":768,"wheel":584,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"53","stack":533,"reach":362,"ht":138,"ha":71.5,"sa":72.5,"saEff":false,"st":530,"stType":"cc","ett":null,"cs":405,"bbDrop":64,"bbHeight":266,"wb":973,"rake":52,"trail":57,"forkLen":null,"standover":785,"wheel":584,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"55","stack":553,"reach":376,"ht":119,"ha":72.5,"sa":73,"saEff":false,"st":550,"stType":"cc","ett":null,"cs":430,"bbDrop":80,"bbHeight":266,"wb":1002,"rake":52,"trail":57,"forkLen":null,"standover":808,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"57","stack":572,"reach":388,"ht":139,"ha":72.5,"sa":73,"saEff":false,"st":570,"stType":"cc","ett":null,"cs":430,"bbDrop":80,"bbHeight":266,"wb":1020,"rake":52,"trail":57,"forkLen":null,"standover":827,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"59","stack":593,"reach":398,"ht":161,"ha":72.5,"sa":73,"saEff":false,"st":590,"stType":"cc","ett":null,"cs":430,"bbDrop":80,"bbHeight":266,"wb":1037,"rake":52,"trail":57,"forkLen":null,"standover":848,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"61","stack":618,"reach":null,"ht":181,"ha":72.5,"sa":73,"saEff":false,"st":610,"stType":"cc","ett":null,"cs":430,"bbDrop":80,"bbHeight":266,"wb":1057,"rake":52,"trail":57,"forkLen":null,"standover":873,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null}],"note":"61 사이즈는 제조사 표의 리치(428)가 오기로 보여 비워 둠"},{"model":"Stupid Tourist","year":"2025","category":"touring","variant":null,"trims":["Rim","Disc"],"wheel":406,"tire":66,"source":"https://bikeinsights.com/bikes/67b8a5ef480c87001b6b6546-crust-bikes-stupid-tourist","sizes":[{"size":"Small","stack":550,"reach":385,"ht":277,"ha":72,"sa":73,"saEff":false,"st":400,"stType":"ct","ett":550,"cs":415,"bbDrop":-25,"bbHeight":290,"wb":1018,"rake":30,"trail":55,"forkLen":null,"standover":730,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"Large","stack":610,"reach":410,"ht":339,"ha":72,"sa":73,"saEff":false,"st":475,"stType":"ct","ett":600,"cs":415,"bbDrop":-25,"bbHeight":290,"wb":1062,"rake":30,"trail":55,"forkLen":null,"standover":795,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null}]}],"sourceNote":"크러스트 공식 사이트 지오메트리 표 (Dakar · Desert Brat · Derecho · Stupid Tourist는 공식 표가 이미지뿐이라 bikeinsights · bikepacking.com에 옮겨진 표)"},"parlee":{"brand":"Parlee Cycles","collected":"2026-11-09","models":[{"model":"Ouray","year":null,"category":"endurance","variant":null,"trims":["Shimano Dura-Ace Di2","SRAM Red AXS","Shimano Ultegra Di2","SRAM Force AXS","SRAM Rival AXS","Frameset"],"wheel":622,"tire":34,"source":"https://www.parleecycles.com/pages/parlee-ouray","sizes":[{"size":"XS","stack":536,"reach":363,"ht":125,"ha":70.75,"sa":75,"st":415,"stType":null,"ett":507,"cs":420,"bbDrop":80,"bbHeight":null,"wb":991,"rake":53,"trail":null,"forkLen":380,"standover":693,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"S","stack":558,"reach":366,"ht":147,"ha":71,"sa":74,"st":455,"stType":null,"ett":526,"cs":420,"bbDrop":80,"bbHeight":null,"wb":999,"rake":53,"trail":null,"forkLen":380,"standover":728,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"M","stack":579,"reach":375,"ht":164,"ha":71.5,"sa":73.5,"st":492,"stType":null,"ett":547,"cs":420,"bbDrop":80,"bbHeight":null,"wb":1002,"rake":45,"trail":null,"forkLen":380,"standover":759,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"L","stack":606,"reach":382,"ht":191,"ha":72,"sa":73,"st":537,"stType":null,"ett":568,"cs":420,"bbDrop":80,"bbHeight":null,"wb":1013,"rake":45,"trail":null,"forkLen":380,"standover":798,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"XL","stack":628,"reach":393,"ht":214,"ha":72.5,"sa":72.5,"st":574,"stType":null,"ett":588,"cs":420,"bbDrop":77,"bbHeight":null,"wb":1027,"rake":45,"trail":null,"forkLen":380,"standover":831,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null}]},{"model":"Taos","year":null,"category":"gravel","variant":null,"wheel":622,"tire":45,"source":"https://www.parleecycles.com/pages/taos-tier-three","sizes":[{"size":"XXS","stack":540,"reach":362,"ht":90,"ha":68.75,"sa":75,"st":364,"stType":"cc","ett":508,"cs":430,"bbDrop":82,"bbHeight":null,"wb":1018,"rake":45,"trail":null,"forkLen":425,"standover":700,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"XS","stack":564,"reach":375,"ht":115,"ha":69.25,"sa":74.5,"st":384,"stType":"cc","ett":532,"cs":430,"bbDrop":80,"bbHeight":null,"wb":1028,"rake":45,"trail":null,"forkLen":425,"standover":735,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"S","stack":585,"reach":386,"ht":136,"ha":69.5,"sa":74.25,"st":401,"stType":"cc","ett":553,"cs":430,"bbDrop":80,"bbHeight":null,"wb":1052,"rake":45,"trail":null,"forkLen":425,"standover":765,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"M","stack":605,"reach":402,"ht":158,"ha":69.5,"sa":74,"st":435,"stType":"cc","ett":577,"cs":430,"bbDrop":80,"bbHeight":null,"wb":1069,"rake":45,"trail":null,"forkLen":425,"standover":791,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"L","stack":620,"reach":417,"ht":174,"ha":69.5,"sa":73.5,"st":460,"stType":"cc","ett":602,"cs":430,"bbDrop":80,"bbHeight":null,"wb":1090,"rake":45,"trail":null,"forkLen":425,"standover":810,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"XL","stack":640,"reach":429,"ht":194,"ha":69.75,"sa":73.5,"st":486,"stType":"cc","ett":620,"cs":430,"bbDrop":80,"bbHeight":null,"wb":1106,"rake":45,"trail":null,"forkLen":425,"standover":833,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null}],"note":"포크 오프셋 45/51 (플립칩), 45로 그림. 서스펜션 포크를 고려한 포크 길이 425"},{"model":"Z-Zero GT","year":null,"category":"road","variant":"Race","wheel":622,"tire":35,"source":"https://www.parleecycles.com/pages/parlee-z-zero-gt","sizes":[{"size":"XS","stack":513,"reach":375,"ht":102,"ha":70.5,"sa":75,"st":417,"stType":"cc","ett":515,"cs":422,"bbDrop":80,"bbHeight":null,"wb":992,"rake":47,"trail":72,"forkLen":377,"standover":725,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"S","stack":535,"reach":378,"ht":121,"ha":71.5,"sa":74,"st":438,"stType":"cc","ett":533,"cs":422,"bbDrop":80,"bbHeight":null,"wb":994,"rake":47,"trail":66,"forkLen":377,"standover":745,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"M","stack":552,"reach":388,"ht":137,"ha":72,"sa":73.5,"st":464,"stType":"cc","ett":552,"cs":422,"bbDrop":80,"bbHeight":null,"wb":1005,"rake":47,"trail":63,"forkLen":377,"standover":766,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"L","stack":584,"reach":396,"ht":169,"ha":72.5,"sa":73,"st":494,"stType":"cc","ett":575,"cs":422,"bbDrop":80,"bbHeight":null,"wb":1019,"rake":47,"trail":59,"forkLen":377,"standover":794,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"XL","stack":603,"reach":405,"ht":192,"ha":72.5,"sa":72.75,"st":504,"stType":"cc","ett":592,"cs":422,"bbDrop":77,"bbHeight":null,"wb":1035,"rake":47,"trail":59,"forkLen":377,"standover":807,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"2XL","stack":635,"reach":407,"ht":220,"ha":73,"sa":72.75,"st":543,"stType":"cc","ett":603,"cs":422,"bbDrop":77,"bbHeight":null,"wb":1041,"rake":47,"trail":56,"forkLen":377,"standover":846,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null}]},{"model":"Z-Zero GT","year":null,"category":"road","variant":"Sport","wheel":622,"tire":35,"source":"https://www.parleecycles.com/pages/parlee-z-zero-gt","sizes":[{"size":"XS","stack":535,"reach":363,"ht":127,"ha":70.25,"sa":75,"st":437,"stType":"cc","ett":510,"cs":427,"bbDrop":80,"bbHeight":null,"wb":996,"rake":47,"trail":74,"forkLen":377,"standover":744,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"S","stack":558,"reach":366,"ht":148,"ha":71,"sa":74,"st":461,"stType":"cc","ett":528,"cs":427,"bbDrop":80,"bbHeight":null,"wb":1000,"rake":47,"trail":69,"forkLen":377,"standover":767,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"M","stack":572,"reach":372,"ht":161,"ha":71.5,"sa":73.5,"st":487,"stType":"cc","ett":543,"cs":427,"bbDrop":80,"bbHeight":null,"wb":1006,"rake":47,"trail":66,"forkLen":377,"standover":787,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"L","stack":606,"reach":382,"ht":194,"ha":72,"sa":73,"st":512,"stType":"cc","ett":568,"cs":427,"bbDrop":80,"bbHeight":null,"wb":1022,"rake":47,"trail":63,"forkLen":377,"standover":811,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"XL","stack":627,"reach":388,"ht":219,"ha":72,"sa":72.75,"st":539,"stType":"cc","ett":583,"cs":427,"bbDrop":77,"bbHeight":null,"wb":1036,"rake":47,"trail":63,"forkLen":377,"standover":840,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null},{"size":"2XL","stack":650,"reach":393,"ht":243,"ha":72.25,"sa":72.75,"st":564,"stType":"cc","ett":595,"cs":427,"bbDrop":77,"bbHeight":null,"wb":1046,"rake":47,"trail":61,"forkLen":377,"standover":865,"wheel":null,"tire":null,"crank":null,"stem":null,"bar":null}]}],"sourceNote":"팔리 사이클 공식 사이트 지오메트리 표"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+/* My Rubi 3D 바이크 뷰 (프로토타입)
+   - 지오메트리 앱(geometry.js)의 solve() · brandBike()를 그대로 써서 제조사 수치로 2D 기준점을 구하고,
+     그 점들을 3D로 세움. 원점 = BB 중심, 단위 mm, x 앞, y 위, z = 드라이브 쪽(+)
+   - 라이더: 키·인심으로 팔다리 길이를 정하고 2관절 IK로 페달과 핸들바에 붙임 */
+
+// ── geometry.js 에서 그대로 가져온 계산부 (DEF, 스타일, solve, brandBike) ──
+const D = Math.PI / 180;
+const clone = o => JSON.parse(JSON.stringify(o));
+const r1 = v => Math.round(v * 10) / 10;
+const DEF = {
+  name: '새 자전거', brand: '', model: '', size: '', note: '',
+  saddleMode: 'bb', saddleVal: 718, seatAngle: 74,
+  stMode: 'cc', stVal: 466, bbMode: 'drop', bbVal: 70, csMode: 'len', csVal: 405,
+  headAngle: 73, reachMode: 'reach', reachVal: 392.3, stackMode: 'stack', stackVal: 565.6,
+  htTopExt: 28.9, htBotExt: 49.2, stExt: 49.2,
+  rearBSD: 622, rearTire: 26, frontBSD: 622, frontTire: 26, sameWheels: true, spokes: 32, rimDepth: 20,
+  forkType: 'curved', forkLen: 375, rake: 45, bladeDia: 28,
+  lowerStack: 12, upperStack: 16, spacers: 10, stemLen: 100, stemAngle: -5, stemH: 40,
+  barType: 'drop', barReach: 80, barDrop: 125, barWidth: 420, barRise: 0, barSweep: 0,
+  saddleLen: 270, saddleRail: 0, postSetback: 21, postDia: 27.2,
+  crankLen: 172.5, ring: 50, cog: 15, crankAng: 0, showChain: true,
+  ttDia: 31.8, dtDia: 34.9, stDia: 28.6, htDia: 40, csDia: 22, ssDia: 16, ssDrop: 18,
+  style: 'classic', ebike: false,
+  frameColor: '#1597d0', forkSame: false, forkColor: '#151515', compColor: '#3a3a3a', tireColor: '#1e1e1e', tanwall: false, rimColor: '#707070', decal: '', decalColor: '#ffffff',
+};
+const STYLES = [
+  ['classic', '클래식 · 스틸'], ['road', '로드 · 카본 레이스'], ['aero', '에어로 로드'], ['endurance', '엔듀런스 로드'],
+  ['gravel', '그래블'], ['cyclocross', '사이클로크로스'], ['track', '트랙'], ['touring', '투어링'],
+  ['hardtail', 'MTB 하드테일'], ['fullsus', 'MTB 풀서스펜션'], ['dh', '다운힐'], ['fat', '팻바이크'], ['city', '시티 · 하이브리드'],
+];
+const STYLE_PRESET = {
+  //            tt  dt  st  ht  cs  ss  ssDrop rim spokes blade post
+  classic:    [31.8, 34.9, 28.6, 40, 22, 16, 18, 20, 32, 28, 27.2],
+  road:       [36, 50, 34, 50, 26, 15, 70, 40, 24, 34, 27.2],
+  aero:       [36, 64, 46, 60, 28, 18, 170, 55, 21, 42, 40],
+  endurance:  [36, 52, 34, 50, 26, 15, 110, 35, 24, 34, 27.2],
+  gravel:     [38, 52, 34, 52, 26, 16, 90, 25, 28, 34, 27.2],
+  cyclocross: [36, 50, 34, 50, 26, 16, 40, 25, 28, 32, 27.2],
+  track:      [36, 52, 38, 48, 28, 18, 40, 60, 24, 36, 27.2],
+  touring:    [31.8, 34.9, 28.6, 40, 22, 16, 18, 18, 36, 28, 27.2],
+  hardtail:   [44, 60, 36, 56, 28, 20, 30, 24, 28, 32, 31.6],
+  fullsus:    [46, 64, 38, 58, 30, 22, 0, 26, 28, 34, 31.6],
+  dh:         [48, 68, 40, 60, 32, 24, 0, 28, 32, 38, 31.6],
+  fat:        [44, 60, 36, 56, 28, 20, 30, 50, 32, 32, 31.6],
+  city:       [38, 48, 34, 48, 24, 18, 22, 20, 32, 30, 27.2],
+};
+const MTB_STYLE = /^(hardtail|fullsus|dh|fat)$/;
+const DISC_STYLE = /^(road|aero|endurance|gravel|cyclocross|hardtail|fullsus|dh|fat|city)$/;
+const styleOfCat = c => ({ road: 'road', aero: 'aero', endurance: 'endurance', gravel: 'gravel', cyclocross: 'cyclocross', track: 'track', touring: 'touring',
+  xc: 'fullsus', trail: 'fullsus', enduro: 'fullsus', dh: 'dh', hardtail: 'hardtail', dirtjump: 'hardtail', fat: 'fat',
+  hybrid: 'city', city: 'city', cargo: 'city', 'ebike-road': 'road', 'ebike-gravel': 'gravel', 'ebike-mtb': 'fullsus', 'ebike-city': 'city', 'ebike-cargo': 'city' }[c] || 'road');
+// 스타일 바꾸기: 튜브·림·포크 모양. withBar 면 핸들바도 그 스타일에 맞춤 (MTB는 라이저, 시티는 플랫, 나머지는 드롭)
+function applyStyle(b, st, withBar) {
+  const p = STYLE_PRESET[st] || STYLE_PRESET.classic;
+  b.style = STYLE_PRESET[st] ? st : 'classic';
+  [b.ttDia, b.dtDia, b.stDia, b.htDia, b.csDia, b.ssDia, b.ssDrop, b.rimDepth, b.spokes, b.bladeDia, b.postDia] = p;
+  if (MTB_STYLE.test(st) && st !== 'fat') b.forkType = b.forkLen >= 450 ? 'susp' : 'straight';
+  else b.forkType = /^(classic|touring)$/.test(st) ? 'curved' : 'straight';
+  if (withBar) {
+    if (MTB_STYLE.test(st)) Object.assign(b, { barType: 'riser', barRise: 25, barSweep: 30 });
+    else if (st === 'city') Object.assign(b, { barType: 'flat', barRise: 0, barSweep: 20 });
+    else if (b.barType !== 'drop' && st !== 'touring') b.barType = 'drop';
+  }
+  return b;
+}
+
+// ─────────── 계산 ───────────
+const v2 = (x, y) => ({ x, y });
+const add = (a, b) => v2(a.x + b.x, a.y + b.y);
+const sub = (a, b) => v2(a.x - b.x, a.y - b.y);
+const mul = (a, k) => v2(a.x * k, a.y * k);
+const dot = (a, b) => a.x * b.x + a.y * b.y;
+const len = a => Math.hypot(a.x, a.y);
+const nrmz = a => { const l = len(a) || 1; return v2(a.x / l, a.y / l); };
+const rot90 = a => v2(-a.y, a.x);
+const O = v2(0, 0);
+function solve(b) {
+  const w = [];
+  const sa = b.seatAngle * D, ha = b.headAngle * D;
+  const Rr = b.rearBSD / 2 + b.rearTire, Rf = b.frontBSD / 2 + b.frontTire;
+  const d = b.bbMode === 'height' ? Rr - b.bbVal : b.bbVal;     // 뒷바퀴 축이 BB보다 높은 정도
+  const yg = d - Rr, yf = yg + Rf;                                // 지면, 앞바퀴 축 높이
+  const s = v2(-Math.cos(sa), Math.sin(sa));                      // 시트튜브 축 (BB → 위)
+  const u = v2(Math.cos(ha), -Math.sin(ha));                      // 헤드튜브 축 (위 → 아래)
+  const n = v2(Math.sin(ha), Math.cos(ha));                       // 조향축에 수직, 앞쪽
+  // 뒷바퀴 축
+  let rx;
+  if (b.csMode === 'horiz') rx = -b.csVal;
+  else if (b.csMode === 'gap') rx = -(b.csVal + Rr + b.stDia / 2 + Math.cos(sa) * d) / Math.sin(sa);
+  else { const q = b.csVal * b.csVal - d * d; if (q <= 0) { w.push('체인스테이가 BB 드롭보다 짧습니다'); rx = -Math.abs(b.csVal); } else rx = -Math.sqrt(q); }
+  const R = v2(rx, d);
+  // 스택 → 헤드튜브 길이
+  const fl = b.forkLen, rk = b.rake, ls = b.lowerStack;
+  const stack = b.stackMode === 'ht' ? (b.stackVal + ls + fl) * Math.sin(ha) - rk * Math.cos(ha) + yf : b.stackVal;
+  const Ltot = (stack + rk * Math.cos(ha) - yf) / Math.sin(ha);
+  const ht = Ltot - ls - fl;
+  if (ht < 40) w.push('헤드튜브 길이가 너무 짧습니다 (' + r1(ht) + ' mm)');
+  // 리치
+  let reach;
+  if (b.reachMode === 'ett') reach = b.reachVal - stack / Math.tan(sa);
+  else if (b.reachMode === 'fc') { const q = b.reachVal * b.reachVal - yf * yf; reach = (q > 0 ? Math.sqrt(q) : 0) - Ltot * Math.cos(ha) - rk * Math.sin(ha); }
+  else reach = b.reachVal;
+  const T = v2(reach, stack), B = add(T, mul(u, ht)), C = add(B, mul(u, ls));
+  const Fa = add(C, mul(u, fl)), F = add(Fa, mul(n, rk));
+  // 시트튜브
+  const stCC = b.stMode === 'ct' ? b.stVal - b.stExt : b.stVal;
+  const Jst = mul(s, stCC), stTop = mul(s, stCC + b.stExt);
+  const Jtt = add(T, mul(u, b.htTopExt)), Jdt = add(B, mul(u, -b.htBotExt));
+  const ssTop = mul(s, stCC - b.ssDrop);
+  // 안장
+  const saddleH = b.saddleMode === 'ground' ? (b.saddleVal + yg) / Math.sin(sa) : b.saddleVal;
+  const Sa = mul(s, saddleH);                                     // 시트튜브 축과 안장 윗면이 만나는 점
+  const Sx = Sa.x - b.postSetback + b.saddleRail;                 // 안장 레일 클램프 중심 (수평)
+  const topY = Sa.y;
+  const nose = v2(Sx + b.saddleLen * 0.52, topY), tail = v2(Sx - b.saddleLen * 0.48, topY);
+  // 스템·핸들바
+  const steerUp = mul(u, -1);
+  const Q = add(T, mul(steerUp, b.upperStack + b.spacers + b.stemH / 2));
+  const th = (90 - b.headAngle + b.stemAngle) * D;
+  const E = add(Q, v2(b.stemLen * Math.cos(th), b.stemLen * Math.sin(th)));
+  // 측정값
+  const tt = sub(Jtt, Jst);
+  const mid = mul(add(Jst, Jtt), 0.5);
+  const sinH = Math.sin(ha);
+  const gs = add(T, mul(u, (T.y - yg) / sinH));                   // 조향축이 지면과 만나는 점
+  const fdir = nrmz(F);
+  const m = {
+    stack, reach, ett: reach + stack / Math.tan(sa), htLen: ht, seatAngle: b.seatAngle, headAngle: b.headAngle,
+    stCC, stCT: stCC + b.stExt, csLen: len(R), rc: -R.x, csGap: (-Math.sin(sa) * R.x - Math.cos(sa) * d) - Rr - b.stDia / 2,
+    bbDrop: d, bbH: -yg, wb: F.x - R.x, fc: len(F), fcH: F.x, trail: (Rf * Math.cos(ha) - rk) / sinH,
+    forkLen: fl, rake: rk, ttLen: len(tt), ttAngle: Math.atan2(tt.y, tt.x) / D, dtLen: len(Jdt),
+    standover: mid.y + b.ttDia / 2 - yg,
+    saddleH, saddleGround: topY - yg, setback: -nose.x, effSA: Math.atan2(topY, -Sx) / D,
+    barX: E.x, barY: E.y, s2b: E.x - nose.x, barDrop: topY - (E.y + 12),
+    toe: len(F) - Rf - b.crankLen, wheelR: Rr, wheelF: Rf,
+    hbStack: E.y, hbReach: E.x,
+  };
+  if (m.toe < 0) w.push('크랭크가 앞바퀴와 겹칩니다');
+  if (m.csGap < 3 && b.csMode !== 'gap' && !b.src) w.push('뒷바퀴와 시트튜브 간격이 ' + r1(m.csGap) + ' mm 입니다');
+  return { b, m, w, sa, ha, s, u, n, R, F, Fa, T, B, C, Jst, Jtt, Jdt, stTop, ssTop, Sa, Sx, topY, nose, tail, Q, E, th, yg, yf, Rr, Rf, mid, gs, fdir, stCC, saddleH };
+}
+const isNum = v => typeof v === 'number' && isFinite(v);
+const MTB = /^(xc|trail|enduro|dh|dirtjump|hardtail|fat|ebike-mtb)$/;
+function brandBike(br, m, sz) {
+  // barType('flat'|'drop')로 카테고리 기본 핸들바를 바꿀 수 있음 (예: 설리 Bridge Club · Ogre 같은 플랫바 투어링)
+  const cat = m.category || 'other', mtb = MTB.test(cat), flatBar = m.barType ? m.barType === 'flat' : mtb || /^(hybrid|city|cargo|ebike-city|ebike-cargo)$/.test(cat);
+  const wheel = sz.wheel || m.wheel || 622, tire = sz.tire || m.tire || (mtb ? 60 : 28);
+  const rwheel = sz.rearWheel || m.rearWheel || wheel;   // 멀릿 (앞 29, 뒤 27.5)
+  const b = clone(DEF);
+  Object.assign(b, {
+    name: `${br.short || br.en} ${m.model}${m.variant ? ' (' + m.variant + ')' : ''} ${sz.size}`, brand: br.short || br.en, model: m.model + (m.variant ? ' ' + m.variant : ''), size: String(sz.size),
+    note: m.year ? `${m.year} 공식 지오메트리` : '공식 지오메트리',
+    seatAngle: sz.sa, headAngle: sz.ha, reachMode: 'reach', reachVal: sz.reach, stackMode: 'stack', stackVal: sz.stack,
+    csMode: 'len', csVal: sz.cs, rearBSD: rwheel, frontBSD: wheel, rearTire: tire, frontTire: tire, sameWheels: rwheel === wheel,
+  });
+  // 앞뒤 바퀴가 다르면 BB 드롭 기준이 모호하므로 BB 높이를 먼저 씀
+  if (rwheel !== wheel && isNum(sz.bbHeight)) { b.bbMode = 'height'; b.bbVal = sz.bbHeight; }
+  else if (isNum(sz.bbDrop)) { b.bbMode = 'drop'; b.bbVal = sz.bbDrop; } else if (isNum(sz.bbHeight)) { b.bbMode = 'height'; b.bbVal = sz.bbHeight; }
+  const Rf = wheel / 2 + tire;
+  b.rake = isNum(sz.rake) ? sz.rake : isNum(sz.trail) ? r1(Rf * Math.cos(sz.ha * D) - sz.trail * Math.sin(sz.ha * D)) : (mtb ? 44 : 45);
+  // 시트튜브
+  if (isNum(sz.st)) { b.stMode = sz.stType === 'cc' ? 'cc' : 'ct'; b.stVal = sz.st; }
+  else { b.stMode = 'cc'; b.stVal = Math.round(sz.stack * (mtb ? 0.7 : 0.85)); }
+  // 헤드튜브 길이를 제조사 값에 맞춤 (스택·리치·각도·오프셋·바퀴로 포크 위치가 정해지고, 헤드튜브와 포크 길이가 그 사이를 나눔)
+  b.lowerStack = mtb ? 10 : 12;
+  b.forkType = mtb ? 'susp' : 'straight'; b.bladeDia = mtb ? 32 : 30;
+  b.forkLen = mtb ? (wheel > 600 ? 540 : 520) : (wheel > 600 ? 370 : 360);
+  const L = solve(b).m.htLen + b.lowerStack + b.forkLen;   // 헤드튜브 + 하부 스택 + 포크 (불변)
+  if (isNum(sz.ht) && sz.ht > 0) {
+    if (isNum(sz.forkLen) && L - sz.ht - sz.forkLen >= 0 && L - sz.ht - sz.forkLen <= 40) { b.forkLen = sz.forkLen; b.lowerStack = r1(L - sz.ht - sz.forkLen); }
+    else b.forkLen = r1(L - sz.ht - b.lowerStack);
+  } else if (isNum(sz.forkLen)) b.forkLen = sz.forkLen;
+  const ht = isNum(sz.ht) ? sz.ht : L - b.lowerStack - b.forkLen;
+  if (b.forkType === 'susp' && (b.forkLen < 450 || m.fork === 'rigid')) b.forkType = 'straight';   // 짧은 포크 · 리지드 포크(fork: 'rigid')는 리지드로 그림
+  b.htTopExt = r1(Math.min(28.9, Math.max(12, ht * 0.2))); b.htBotExt = r1(Math.min(49.2, Math.max(18, ht * 0.3)));
+  if (b.stMode === 'ct') b.stExt = r1(Math.min(80, Math.max(25, b.stVal * 0.11)));
+  // 그림 스타일 (튜브 굵기·림·포크 모양 등). 카테고리로 정함, 튜브 대화상자에서 바꿀 수 있음
+  { const ft = b.forkType; applyStyle(b, styleOfCat(cat)); if (mtb) b.forkType = ft; }
+  b.ebike = /^ebike/.test(cat);
+  // 핏 부품 (제조사 값이 있으면 그 값, 없으면 예시)
+  b.crankLen = isNum(sz.crank) ? sz.crank : mtb ? 170 : 172.5;
+  b.stemLen = isNum(sz.stem) ? sz.stem : mtb ? 45 : flatBar ? 80 : 100;
+  b.stemAngle = mtb ? 0 : flatBar ? 7 : -6; b.spacers = mtb ? 15 : 10; b.upperStack = mtb ? 10 : 12;
+  if (isNum(sz.bar)) b.barWidth = sz.bar;
+  if (flatBar) Object.assign(b, { barType: mtb ? 'riser' : 'flat', barRise: mtb ? 25 : 0, barSweep: mtb ? 30 : 20 });
+  if (/gravel|cyclocross/.test(cat)) { b.ring = 40; b.cog = 20; } else if (mtb) { b.ring = 32; b.cog = 24; } else if (flatBar) { b.ring = 42; b.cog = 18; }
+  // 안장 높이는 그림을 위한 예시 (시트튜브와 스택으로 대략)
+  const stct = b.stMode === 'ct' ? b.stVal : b.stVal + b.stExt;
+  b.saddleMode = 'bb'; b.saddleVal = Math.round(Math.max(stct + (mtb ? 260 : 220), 0.55 * sz.stack + 390));
+  b.postSetback = /aero|road/.test(cat) ? 15 : 10; b.saddleRail = 0;
+  // 제조사 표 값 (지오메트리 표의 '제조사 표' 열)
+  b.pub = {
+    stack: sz.stack, reach: sz.reach, ett: sz.ett, htLen: sz.ht, seatAngle: sz.sa, headAngle: sz.ha,
+    stCT: sz.stType === 'cc' ? null : sz.st, stCC: sz.stType === 'cc' ? sz.st : null, csLen: sz.cs, bbDrop: sz.bbDrop, bbH: sz.bbHeight,
+    wb: sz.wb, rake: sz.rake, trail: sz.trail, standover: sz.standover, forkLen: sz.forkLen,
+  };
+  b.src = { brand: br.short || br.en, brandKo: br.name, model: m.model + (m.variant ? ' ' + m.variant : ''), size: String(sz.size), year: m.year || '', url: m.source || '' };
+  return b;
+}
+
+
+// ─────────── 데이터 ───────────
+// 브랜드: frame = 프레임 소재(그림 방식), first = 처음 보여줄 모델, look = 브랜드를 고를 때 기본 컬러·부품 톤
+const BRANDS = {
+  crust: { id: 'crust', name: '크러스트', en: 'Crust Bikes', short: 'Crust', frame: 'steel', first: 'Bombora', look: { color: '#9aa88a', finish: 'gloss', comp: 'silver', tire: 'black', saddle: 'brown' } },
+  parlee: { id: 'parlee', name: '팔리 사이클', en: 'Parlee Cycles', short: 'Parlee', frame: 'carbon', first: 'Z-Zero GT', look: { color: '#1c1c1c', finish: 'gloss', comp: 'black', tire: 'black', saddle: 'black' } },
+};
+const ALL = JSON.parse(document.getElementById('brandData').textContent);
+await Promise.all(['crust', 'parlee'].map(async id => {   // 포털 안에서는 최신 브랜드 파일을 씀 (실패하면 내장 데이터)
+  try { const r = await fetch(`/geometry/brands/${id}.json`, { cache: 'no-cache' }); if (r.ok) { const d = await r.json(); if (d && Array.isArray(d.models) && d.models.length) ALL[id] = d; } } catch (e) {}
+}));
+// 지오메트리 앱에서 '3D 보기'로 넘어온 지금 도면 (같은 브라우저 localStorage). 어떤 브랜드든, 직접 고친 치수든 그대로 3D로 세움
+let CUR = null;
+try { const v = JSON.parse(localStorage.getItem('myrubi.geo.cur.v1')); if (v && isNum(v.seatAngle) && isNum(v.headAngle) && isNum(v.stackVal)) CUR = v; } catch (e) {}
+if (CUR) {
+  const src = CUR.src || {}, bn = src.brand || CUR.brand || '', steel = /^(classic|touring)$/.test(CUR.style || 'classic') || /crust|surly/i.test(bn);
+  const cat = { classic: 'road', road: 'road', aero: 'aero', endurance: 'endurance', gravel: 'gravel', cyclocross: 'gravel', track: 'road', touring: 'touring', hardtail: 'hardtail', fullsus: 'hardtail', dh: 'hardtail', fat: 'hardtail', city: 'touring' }[CUR.style] || 'road';
+  BRANDS.cur = { id: 'cur', name: '지금 도면', en: '', short: bn, frame: steel ? 'steel' : 'carbon', first: '',
+    look: { color: /^#[0-9a-f]{6}$/i.test(CUR.frameColor || '') ? CUR.frameColor : '#9aa88a', finish: 'gloss', comp: steel ? 'silver' : 'black', tire: CUR.tanwall ? 'tan' : 'black', saddle: steel ? 'brown' : 'black' } };
+  ALL.cur = { sourceNote: '지오메트리 앱의 지금 도면', models: [{ model: src.model || CUR.model || CUR.name || '지금 도면', category: cat, source: src.url || '', sizes: [{ size: String(src.size || CUR.size || '도면'), _bike: CUR }] }] };
+}
+let BRAND, DATA, MODELS;
+const makeBike = (m, sz) => sz._bike ? Object.assign(clone(DEF), clone(sz._bike)) : brandBike(BRAND, m, sz);
+function setBrand(id) {
+  BRAND = BRANDS[id]; DATA = ALL[id]; st.brand = id;
+  MODELS = DATA.models.filter(m => m.sizes && m.sizes.some(s => s._bike || [s.stack, s.reach, s.ha, s.sa, s.cs].every(isNum)));
+  st.model = Math.max(0, MODELS.findIndex(m => m.model === BRAND.first)); st.size = -1; st.bar = st.fender = st.crankStyle = st.brake = null;
+  Object.assign(st, BRAND.look);
+}
+const mName = m => m.model + (m.variant ? ' ' + m.variant : '');
+const CAT_KO = { touring: '투어링', gravel: '그래블', road: '로드', endurance: '엔듀런스 로드', aero: '에어로 로드', hardtail: 'MTB 하드테일' };
+
+const COLORS = [
+  ['#9aa88a', '세이지'], ['#e6dcc6', '크림'], ['#b6a6cc', '라벤더'], ['#c9a24a', '머스터드'], ['#2f4a3a', '포레스트'],
+  ['#6e2430', '버건디'], ['#24314b', '네이비'], ['#cf6a33', '오렌지'], ['#7fb7b0', '시폼'], ['#b9bcbf', '실버'], ['#1c1c1c', '블랙'],
+];
+
+const st = {
+  brand: 'crust', model: 0, size: -1,
+  H: 178, I: 84, rider: true, pedal: false, grid: false,
+  color: COLORS[0][0], finish: 'gloss', comp: 'silver', tire: 'black', saddle: 'brown',
+  bar: null, fender: null, crankStyle: null, brake: null, decal: true, view: 'angled', crank: -0.35,
+};
+setBrand(BRANDS.cur && new URLSearchParams(location.search).has('cur') ? 'cur' : 'crust');
+
+// ─────────── 렌더러 · 씬 ───────────
+const stage = document.getElementById('stage');
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.toneMappingExposure = 1;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+stage.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+const BG = new THREE.Color('#ecebe7');
+scene.background = BG;
+// 환경 조명: 제품 촬영용 라이트 텐트를 직접 만들어 큐브맵으로 구움 (밝은 벽 + 소프트박스 + 검은 플래그)
+//  x 앞, y 위, z 드라이브 쪽. 금속 부품에 비치는 밝고 어두운 띠가 여기서 나옴
+function studioEnv() {
+  const sc = new THREE.Scene(), R0 = 60;
+  const shell = new THREE.SphereGeometry(R0, 48, 24), col = [], pa = shell.attributes.position;
+  for (let i = 0; i < pa.count; i++) { const y = pa.getY(i) / R0, v = y > 0 ? 0.62 + 0.5 * y : 0.62 + 0.25 * y; col.push(v, v, v * 0.985); }
+  shell.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  sc.add(new THREE.Mesh(shell, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, toneMapped: false })));
+  const panel = (w, h, dx, dy, dz, v, tint = [1, 1, 1]) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(v * tint[0], v * tint[1], v * tint[2]), side: THREE.DoubleSide, toneMapped: false }));
+    m.position.set(dx, dy, dz).normalize().multiplyScalar(R0 * 0.8); m.lookAt(0, 0, 0); sc.add(m);
+  };
+  panel(46, 46, 0.05, 1, 0.1, 4.2);                       // 천장 소프트박스
+  panel(20, 34, 0.55, 0.42, 0.72, 5.5, [1, 0.985, 0.96]);  // 키 (앞·드라이브 쪽 위)
+  panel(24, 30, -0.85, 0.3, 0.45, 2.4);                   // 필 (뒤·드라이브 쪽)
+  panel(14, 36, -0.35, 0.4, -0.86, 3.6, [0.96, 0.98, 1]);  // 림 (반대편 뒤)
+  panel(26, 16, 0.8, 0.25, -0.55, 1.8);                   // 반대편 앞
+  panel(5, 44, 0.98, 0.08, 0.2, 0.02);                    // 검은 플래그 (금속에 어두운 선을 넣음)
+  panel(4, 44, -0.15, 0.06, 0.99, 0.02);
+  panel(5, 40, -0.99, 0.1, -0.15, 0.03);
+  const crt = new THREE.WebGLCubeRenderTarget(512, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+  new THREE.CubeCamera(0.1, 200, crt).update(renderer, sc);
+  return crt.texture;
+}
+scene.environment = studioEnv();
+scene.environmentIntensity = 0.7;
+
+const camera = new THREE.PerspectiveCamera(30, 1, 100, 22000);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.dampingFactor = 0.08;
+controls.minDistance = 500; controls.maxDistance = 9000;
+controls.maxPolarAngle = Math.PI * 0.495;
+
+const key = new THREE.DirectionalLight('#ffffff', 0.9);
+key.position.set(1400, 3200, 1900);
+key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048);
+Object.assign(key.shadow.camera, { left: -1700, right: 1700, top: 1700, bottom: -1700, near: 500, far: 7000 });
+key.shadow.bias = -0.0004; key.shadow.normalBias = 1.2; key.shadow.radius = 5;
+scene.add(key, key.target);
+
+// 바닥: 가장자리로 갈수록 투명해지는 원판 (지평선이 보이지 않게)
+const floorAlpha = (() => { const c = document.createElement('canvas'); c.width = c.height = 512; const x = c.getContext('2d'); const gr = x.createRadialGradient(256, 256, 0, 256, 256, 256); gr.addColorStop(0, '#fff'); gr.addColorStop(0.22, '#fff'); gr.addColorStop(0.55, '#777'); gr.addColorStop(1, '#000'); x.fillStyle = gr; x.fillRect(0, 0, 512, 512); return new THREE.CanvasTexture(c); })();
+// 평소에는 그림자만 받는 투명 바닥, 고화질 스틸에서는 가장자리가 사라지는 원판 바닥
+const floor = new THREE.Mesh(new THREE.CircleGeometry(4200, 64), new THREE.ShadowMaterial({ color: '#2b2a28', opacity: 0.3 }));
+floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+const floorPT = new THREE.Mesh(new THREE.CircleGeometry(6000, 96), new THREE.MeshStandardMaterial({ color: '#dddbd5', roughness: 0.9, metalness: 0, alphaMap: floorAlpha, transparent: true }));
+floorPT.rotation.x = -Math.PI / 2; floorPT.visible = false; scene.add(floorPT);
+const grid = new THREE.GridHelper(4000, 40, '#b9b5ad', '#d6d3cc');
+grid.material.transparent = true; grid.material.opacity = 0.75; grid.visible = false; scene.add(grid);
+
+const world = new THREE.Group(); scene.add(world);
+
+// 후처리: 멀티샘플 + 앰비언트 오클루전(GTAO) + 톤매핑
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }));
+composer.addPass(new RenderPass(scene, camera));
+const gtao = new GTAOPass(scene, camera, 4, 4);
+gtao.updateGtaoMaterial({ radius: 55, distanceExponent: 1.3, thickness: 1.6, distanceFallOff: 1, scale: 1.25, samples: 16, screenSpaceRadius: false });
+gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, radiusExponent: 1, rings: 2, samples: 16 });
+composer.addPass(gtao);
+composer.addPass(new OutputPass());
+const PT = { on: false, tracer: null, mod: null, busy: false, max: 400 };   // 고화질 스틸(패스 트레이싱)   // 바닥 기준 (y = 지면) 으로 자전거를 올림
+
+// ─────────── 재질 ───────────
+const M = {};
+function makeMats() {
+  const fc = new THREE.Color(st.color);
+  const fin = st.finish;
+  M.frame = new THREE.MeshPhysicalMaterial({
+    color: fc, metalness: fin === 'metal' ? 0.55 : 0.05, roughness: fin === 'matte' ? 0.62 : fin === 'metal' ? 0.32 : 0.28,
+    clearcoat: fin === 'matte' ? 0 : 1, clearcoatRoughness: fin === 'metal' ? 0.12 : 0.06,
+  });
+  if (fin === 'metal') { M.frame.normalMap = flakeTex(); M.frame.normalScale.set(0.16, 0.16); }
+  const silver = st.comp === 'silver';
+  M.alu = new THREE.MeshPhysicalMaterial({ color: silver ? '#c9c9c7' : '#202020', metalness: 1, roughness: silver ? 0.3 : 0.44, anisotropy: 0.55 });
+  M.alu2 = new THREE.MeshStandardMaterial({ color: silver ? '#b9b9b6' : '#2a2a2a', metalness: 1, roughness: silver ? 0.36 : 0.5 });
+  M.steel = new THREE.MeshStandardMaterial({ color: '#cfcfcf', metalness: 1, roughness: 0.2 });
+  M.brass = new THREE.MeshStandardMaterial({ color: '#b48f55', metalness: 1, roughness: 0.34, side: THREE.DoubleSide });
+  M.carbonRim = new THREE.MeshPhysicalMaterial({ color: '#141415', roughness: 0.34, metalness: 0, clearcoat: 0.7, clearcoatRoughness: 0.25 });
+  M.ano = new THREE.MeshStandardMaterial({ color: '#1a1a1c', metalness: 0.75, roughness: 0.42 });   // 블랙 아노다이징
+  M.dark = new THREE.MeshStandardMaterial({ color: '#1b1b1b', metalness: 0.1, roughness: 0.72 });
+  M.black = new THREE.MeshStandardMaterial({ color: '#141414', metalness: 0.1, roughness: 0.7 });
+  M.rubber = new THREE.MeshStandardMaterial({ color: '#ffffff', map: tireMap(), normalMap: treadTex(), normalScale: new THREE.Vector2(1.1, 1.1), roughness: 0.95, metalness: 0 });
+  M.tape = new THREE.MeshStandardMaterial({ color: st.saddle === 'brown' ? '#7a4a2a' : '#1c1c1c', roughness: 0.78, normalMap: tapeTex(), normalScale: new THREE.Vector2(0.9, 0.9) });
+  M.saddle = new THREE.MeshPhysicalMaterial({ color: st.saddle === 'brown' ? '#7b4726' : '#1a1a1a', roughness: 0.62, clearcoat: 0.15, clearcoatRoughness: 0.5, normalMap: grainTex(), normalScale: new THREE.Vector2(0.35, 0.35) });
+  M.chain = new THREE.MeshStandardMaterial({ color: '#9a9a98', metalness: 1, roughness: 0.34 });
+  M.rotor = new THREE.MeshStandardMaterial({ color: '#d0d0d0', metalness: 1, roughness: 0.3, side: THREE.DoubleSide });
+  M.skin = new THREE.MeshStandardMaterial({ color: '#c79f84', roughness: 0.62, metalness: 0 });
+  M.jersey = new THREE.MeshStandardMaterial({ color: '#d2cabb', roughness: 0.82, metalness: 0 });
+  M.bib = new THREE.MeshStandardMaterial({ color: '#1e1e20', roughness: 0.7, metalness: 0 });
+  M.sock = new THREE.MeshStandardMaterial({ color: '#f1efea', roughness: 0.85, metalness: 0 });
+  M.shoe = new THREE.MeshPhysicalMaterial({ color: '#efede8', roughness: 0.42, clearcoat: 0.25, clearcoatRoughness: 0.5 });
+  M.glove = new THREE.MeshStandardMaterial({ color: '#232325', roughness: 0.75, metalness: 0 });
+  M.helmet = new THREE.MeshPhysicalMaterial({ color: '#ecebe6', roughness: 0.38, clearcoat: 0.5, clearcoatRoughness: 0.3 });
+  M.lens = new THREE.MeshPhysicalMaterial({ color: '#17181a', roughness: 0.12, metalness: 0.4, clearcoat: 1 });
+  M.fender = new THREE.MeshStandardMaterial({ color: silver ? '#c8c8c6' : '#1c1c1c', metalness: silver ? 1 : 0.2, roughness: 0.3, side: THREE.DoubleSide });
+}
+const texCache = {};
+function canvasTex(id, w, h, draw, repeat) {
+  if (!texCache[id]) {
+    const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
+    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; texCache[id] = t;
+  }
+  const t = texCache[id]; if (repeat) t.repeat.set(repeat[0], repeat[1]); return t;
+}
+// 높이 그림(흰색이 높음)을 노멀맵으로 바꿈. 패스 트레이싱에서도 같은 요철이 보이게 범프 대신 노멀맵을 씀
+function normalTex(id, w, h, draw, repeat, strength = 2) {
+  if (!texCache[id]) {
+    const c = document.createElement('canvas'); c.width = w; c.height = h; const g2 = c.getContext('2d', { willReadFrequently: true }); draw(g2, w, h);
+    const src = g2.getImageData(0, 0, w, h).data, img = g2.createImageData(w, h), o = img.data;
+    const Hh = (x, y) => src[(((y + h) % h) * w + ((x + w) % w)) * 4] / 255;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const dx = (Hh(x + 1, y) - Hh(x - 1, y)) * strength, dy = (Hh(x, y + 1) - Hh(x, y - 1)) * strength, l = Math.hypot(dx, dy, 1), i = (y * w + x) * 4;
+      o[i] = (-dx / l * 0.5 + 0.5) * 255; o[i + 1] = (dy / l * 0.5 + 0.5) * 255; o[i + 2] = (1 / l * 0.5 + 0.5) * 255; o[i + 3] = 255;
+    }
+    g2.putImageData(img, 0, 0);
+    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; texCache[id] = t;
+  }
+  const t = texCache[id]; if (repeat) t.repeat.set(repeat[0], repeat[1]); return t;
+}
+const noise = (g, w, h, n, r0, r1) => { g.fillStyle = '#808080'; g.fillRect(0, 0, w, h); for (let i = 0; i < n; i++) { const v = Math.random() * 255 | 0; g.fillStyle = `rgb(${v},${v},${v})`; const r = r0 + Math.random() * (r1 - r0); g.beginPath(); g.arc(Math.random() * w, Math.random() * h, r, 0, 7); g.fill(); } };
+function flakeTex() { return normalTex('flake', 256, 256, (g, w, h) => noise(g, w, h, 9000, 0.6, 1.4), [5, 22], 1.6); }   // 메탈릭 도장 입자
+function grainTex() { return normalTex('grain', 256, 256, (g, w, h) => noise(g, w, h, 2600, 1.5, 4), [0.035, 0.035], 1.2); }   // 가죽 결
+// 타이어: 토러스 UV (u = 바퀴 둘레, v = 단면 둘레, v=0 바깥 트레드, 0.25·0.75 옆면)
+function treadTex() {
+  return normalTex('tread', 128, 512, (g, w, h) => {
+    g.fillStyle = '#000'; g.fillRect(0, 0, w, h); g.fillStyle = '#fff';
+    const band = Math.round(h * 0.17), kw = 26, kh = 17;
+    for (let row = -1; row * 22 < band + 22; row++) for (let col = -1; col < 3; col++) {
+      const x = col * 64 + (row % 2 ? 32 : 0) + 6, y0 = row * 22 + 3;
+      [y0, h - y0 - kh].forEach(y => { if (y + kh > 0 && (y < band || y > h - band - kh)) { g.beginPath(); g.roundRect ? g.roundRect(x, y, kw, kh, 4) : g.rect(x, y, kw, kh); g.fill(); } });
+    }
+    for (let x = 0; x < w; x += 8) { g.fillStyle = '#3a3a3a'; g.fillRect(x, h * 0.2, 3, h * 0.05); g.fillRect(x, h * 0.75, 3, h * 0.05); }   // 사이드월 잔줄
+  }, [150, 1], 2.2);
+}
+function tireMap() {
+  const tan = st.tire === 'tan';
+  const t = canvasTex('tire-' + tan, 4, 256, (g, w, h) => {
+    g.fillStyle = '#2a2a2a'; g.fillRect(0, 0, w, h);
+    if (tan) { g.fillStyle = '#b48a5a'; g.fillRect(0, h * 0.2, w, h * 0.22); g.fillRect(0, h * 0.58, w, h * 0.22); }
+  });
+  t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+function tapeTex() { return normalTex('tape', 64, 64, (g, w, h) => { g.fillStyle = '#777'; g.fillRect(0, 0, w, h); g.strokeStyle = '#fff'; g.lineWidth = 9; for (let i = -64; i < 128; i += 16) { g.beginPath(); g.moveTo(0, i); g.lineTo(w, i + 20); g.stroke(); } g.strokeStyle = '#000'; g.lineWidth = 1.5; for (let i = -64; i < 128; i += 16) { g.beginPath(); g.moveTo(0, i + 8); g.lineTo(w, i + 28); g.stroke(); } }, [1, 36], 1.6); }
+
+// ─────────── 기하 도우미 ───────────
+const V = (x, y, z = 0) => new THREE.Vector3(x, y, z);
+const P3 = (p, z = 0) => V(p.x, p.y, z);
+const UPY = V(0, 1, 0);
+let G = null;   // 지금 자전거 그룹
+function addTo(obj, parent) { (parent || G).add(obj); return obj; }
+function mesh(geo, mat, parent) { const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.receiveShadow = true; return addTo(m, parent); }
+// a → b 원통 (a 쪽 반지름 r0, b 쪽 r1)
+function cyl(a, b, r0, r1, mat, parent, seg = 28) {
+  const d = new THREE.Vector3().subVectors(b, a), L = d.length();
+  const m = mesh(new THREE.CylinderGeometry(r1, r0, L, seg, 1, false), mat, parent);
+  m.position.copy(a).addScaledVector(d, 0.5); m.quaternion.setFromUnitVectors(UPY, d.normalize()); return m;
+}
+function ball(p, r, mat, parent) { const m = mesh(new THREE.SphereGeometry(r, 24, 16), mat, parent); m.position.copy(p); return m; }
+function zcyl(p, r, len, mat, parent, seg = 32) {   // z 방향 원통
+  const m = mesh(new THREE.CylinderGeometry(r, r, len, seg), mat, parent); m.rotation.x = Math.PI / 2; m.position.copy(p); return m;
+}
+// 곡선을 따라 굵기가 변하는 관
+function sweep(points, rFn, mat, parent, segs = 48, radial = 16, curveType = 'catmullrom', closed = false) {
+  const curve = new THREE.CatmullRomCurve3(points, closed, curveType, 0.5);
+  const fr = curve.computeFrenetFrames(segs, closed);
+  const pos = [], nor = [], uv = [], idx = [];
+  for (let i = 0; i <= segs; i++) {
+    const t = i / segs, p = curve.getPointAt(t), N = fr.normals[i], B = fr.binormals[i], r = typeof rFn === 'number' ? rFn : rFn(t);
+    for (let j = 0; j <= radial; j++) {
+      const v = j / radial * Math.PI * 2, cx = -Math.cos(v), cy = Math.sin(v);
+      const nx = cx * N.x + cy * B.x, ny = cx * N.y + cy * B.y, nz = cx * N.z + cy * B.z;
+      pos.push(p.x + r * nx, p.y + r * ny, p.z + r * nz); nor.push(nx, ny, nz); uv.push(j / radial, t);
+    }
+  }
+  for (let i = 0; i < segs; i++) for (let j = 0; j < radial; j++) {
+    const a = i * (radial + 1) + j, b = (i + 1) * (radial + 1) + j; idx.push(a, b, a + 1, b, b + 1, a + 1);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  const m = mesh(geo, mat, parent);
+  const r0 = typeof rFn === 'number' ? rFn : rFn(0), r1 = typeof rFn === 'number' ? rFn : rFn(1);
+  if (!closed) { ball(curve.getPointAt(0), r0, mat, parent); ball(curve.getPointAt(1), r1, mat, parent); }
+  m.userData.curve = curve;
+  return m;
+}
+// 회전체 (z축 둘레). prof = [[반지름, z], ...]
+function lathe(prof, mat, parent, seg = 64) {
+  const geo = new THREE.LatheGeometry(prof.map(([r, z]) => new THREE.Vector2(r, z)), seg);
+  geo.rotateX(Math.PI / 2);
+  return mesh(geo, mat, parent);
+}
+function gearShape(teeth, outerR, innerR) {
+  const s = new THREE.Shape(), n = teeth, tipR = outerR + 2.2, rootR = outerR - 3.2;
+  for (let i = 0; i < n; i++) {
+    const a = i / n * Math.PI * 2, da = Math.PI * 2 / n;
+    const pts = [[rootR, a], [rootR, a + da * 0.22], [tipR, a + da * 0.38], [tipR, a + da * 0.62], [rootR, a + da * 0.78]];
+    pts.forEach(([r, aa], k) => { const x = r * Math.cos(aa), y = r * Math.sin(aa); (i === 0 && k === 0) ? s.moveTo(x, y) : s.lineTo(x, y); });
+  }
+  s.closePath();
+  if (innerR) { const h = new THREE.Path(); h.absarc(0, 0, innerR, 0, Math.PI * 2, true); s.holes.push(h); }
+  return s;
+}
+function gear(teeth, z, thick, mat, parent, inner) {
+  const R = teeth * 12.7 / (2 * Math.PI);
+  const geo = new THREE.ExtrudeGeometry(gearShape(teeth, R, inner == null ? Math.max(8, R - 14) : inner), { depth: thick, bevelEnabled: false, curveSegments: 2 });
+  geo.translate(0, 0, z - thick / 2);
+  return mesh(geo, mat, parent);
+}
+
+// 용접 비드: 관 A(축 위 점 p0, B 쪽을 향한 단위벡터 dir, 반지름 ra)가 관 B(축 위 점 c, 축 axis, 반지름 rb)와 만나는 교차선을 따라 물결 모양 비드를 두름
+function weld(p0, dir, ra, c, axis, rb, parent, r = 2.2) {
+  const n1 = new THREE.Vector3().crossVectors(dir, axis); if (n1.lengthSq() < 1e-6) return; n1.normalize();
+  const n2 = new THREE.Vector3().crossVectors(dir, n1).normalize(), pts = [], N = 40;
+  const dp = dir.clone().addScaledVector(axis, -dir.dot(axis)), a = dp.dot(dp);
+  for (let i = 0; i < N; i++) {
+    const th = i / N * Math.PI * 2, o = p0.clone().addScaledVector(n1, ra * Math.cos(th)).addScaledVector(n2, ra * Math.sin(th));
+    const w = o.clone().sub(c), wp = w.addScaledVector(axis, -w.dot(axis)), bq = wp.dot(dp), cc = wp.dot(wp) - rb * rb, disc = bq * bq - a * cc;
+    pts.push(o.addScaledVector(dir, disc >= 0 ? (-bq - Math.sqrt(disc)) / a : -bq / a));
+  }
+  const len = pts.reduce((sum, p, i) => sum + p.distanceTo(pts[(i + 1) % N]), 0), dimes = Math.max(8, Math.round(len / 3.4));
+  return sweep(pts, t => r * (0.74 + 0.26 * Math.abs(Math.sin(t * Math.PI * dimes))), M.frame, parent, dimes * 6, 8, 'catmullrom', true);
+}
+// 브레이즈온 보스 (물병 케이지·랙·펜더 마운트): 표면 위 점 p, 바깥 방향 n
+function boss(p, n, parent, bolt = true) {
+  const e = p.clone().addScaledVector(n, 2.6);
+  cyl(p.clone().addScaledVector(n, -4), e, 5.6, 4.8, M.frame, parent, 16);
+  if (bolt) cyl(e, e.clone().addScaledVector(n, 2.6), 4.3, 3.9, M.steel, parent, 6);
+}
+// 둥근 모서리 판 (드롭아웃)
+function plateGeo(w, h, t, rad) {
+  const sh = new THREE.Shape(), x = -w / 2, y = -h / 2;
+  sh.moveTo(x + rad, y); sh.lineTo(x + w - rad, y); sh.absarc(x + w - rad, y + rad, rad, -Math.PI / 2, 0); sh.lineTo(x + w, y + h - rad); sh.absarc(x + w - rad, y + h - rad, rad, 0, Math.PI / 2);
+  sh.lineTo(x + rad, y + h); sh.absarc(x + rad, y + h - rad, rad, Math.PI / 2, Math.PI); sh.lineTo(x, y + rad); sh.absarc(x + rad, y + rad, rad, Math.PI, Math.PI * 1.5);
+  const geo = new THREE.ExtrudeGeometry(sh, { depth: t - 1.6, bevelEnabled: true, bevelThickness: 0.8, bevelSize: 0.8, bevelSegments: 2, curveSegments: 6 });
+  geo.translate(0, 0, -(t - 1.6) / 2); return geo;
+}
+
+// 크랭크 암: 두 원(BB 쪽 r0, 페달 쪽 r1)을 접선으로 이은 윤곽을 두께 t로 돌출, 모서리는 bev만큼 둥글림. +x 방향으로 뻗음
+function armGeo(L, r0, r1, t, bev) {
+  r0 -= bev; r1 -= bev;
+  const a = Math.PI / 2 - Math.asin((r0 - r1) / L), sh = new THREE.Shape();
+  sh.moveTo(r0 * Math.cos(a), r0 * Math.sin(a)); sh.lineTo(L + r1 * Math.cos(a), r1 * Math.sin(a));
+  sh.absarc(L, 0, r1, a, -a, true); sh.lineTo(r0 * Math.cos(a), -r0 * Math.sin(a)); sh.absarc(0, 0, r0, -a, a, true);
+  const d = Math.max(0.2, t - 2 * bev), geo = new THREE.ExtrudeGeometry(sh, { depth: d, bevelEnabled: true, bevelThickness: bev, bevelSize: bev, bevelSegments: 4, curveSegments: 18 });
+  geo.translate(0, 0, -d / 2); return geo;
+}
+// 디스크 캘리퍼. 부품 슬롯: style 'mech'(기계식 CNC) | 'hyd'(유압식). 나중에 브랜드별 실제 모델(GLB)을 같은 자리에 끼울 수 있음
+//  로컬 좌표: x = 로터 접선, -y = 로터 가장자리 쪽, +y = 허브 쪽, -z = 자전거 바깥
+function caliper(style) {
+  const c = new THREE.Group(), hyd = style === 'hyd', body = st.comp === 'silver' ? M.alu : M.ano;
+  const put = (geo, mat, x, y, z, rz = 0) => { const m = mesh(geo, mat, c); m.position.set(x, y, z); m.rotation.z = rz; return m; };
+  // 본체 두 쪽 + 바깥 브리지 (가운데 슬롯으로 로터가 지나감)
+  [-8.6, 8.6].forEach(z => put(plateGeo(hyd ? 60 : 54, 27, 12.5, hyd ? 11 : 5.5), body, 0, 3, z));
+  put(plateGeo(hyd ? 46 : 42, 9, 29.7, 3.5), body, 0, -13.5, 0);
+  [-1, 1].forEach(k => { put(new THREE.BoxGeometry(32, 17, 1.5), M.black, 0, 3, k * 1.7); });                     // 패드
+  cyl(V(-13, -8, -15.4), V(-13, -8, 15.4), 1.5, 1.5, M.steel, c, 8);                                            // 패드 고정 핀
+  [-21, 21].forEach(x => cyl(V(x, 9, -14.6), V(x, 9, -19), 4.4, 4, M.steel, c, 6));                             // 마운트 볼트
+  put(plateGeo(76, 10, 7, 4), M.ano, 0, 20, -3);                                                               // 어댑터
+  if (hyd) {
+    [-1, 1].forEach(k => cyl(V(0, 3, k * 14.6), V(0, 3, k * 18), 12, 10.5, body, c, 32));                        // 피스톤 캡
+    cyl(V(20, -9, -14.6), V(20, -9, -22), 5, 4.6, M.steel, c, 6);                                               // 밴조 볼트
+    cyl(V(20, -9, -18.5), V(31, -27, -18.5), 3.6, 3.2, M.black, c, 10);                                         // 호스 피팅
+    cyl(V(-22, -12, -6), V(-25, -21, -6), 2.4, 2, M.steel, c, 8);                                               // 블리드 니플
+  } else {
+    [-15, 15].forEach(x => cyl(V(x, -13.5, -14.8), V(x, -13.5, -17.6), 3.6, 3.3, M.steel, c, 6));                // 본체 볼트
+    cyl(V(0, 3, -14.6), V(0, 3, -20.5), 10.5, 10, M.alu2, c, 28); cyl(V(0, 3, -20.5), V(0, 3, -22), 4, 3.6, M.steel, c, 6);   // 바깥 조절 노브
+    for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; cyl(V(10.4 * Math.cos(a), 3 + 10.4 * Math.sin(a), -15), V(10.4 * Math.cos(a), 3 + 10.4 * Math.sin(a), -20.3), 1.1, 1.1, M.alu2, c, 6); }   // 노브 널링
+    cyl(V(0, 3, 14.6), V(0, 3, 18.6), 8.5, 8, M.alu2, c, 24);                                                   // 안쪽 패드 조절
+    const a = -0.95, dx = Math.cos(a), dy = Math.sin(a);                                                        // 작동 암 + 케이블 고정 볼트
+    put(armGeo(34, 6.5, 4.5, 4, 1), body, 0, 3, -23.5, a);
+    cyl(V(34 * dx, 3 + 34 * dy, -22), V(34 * dx, 3 + 34 * dy, -28), 3.6, 3.3, M.steel, c, 6);
+  }
+  return c;
+}
+
+// ─────────── 자전거 만들기 ───────────
+let g = null, b = null, parts = {};
+const SPEC = {};    // 화면에 쓰는 보조 값
+
+function buildBike() {
+  const m = MODELS[st.model], sizes = m.sizes;
+  if (st.size < 0 || st.size >= sizes.length) st.size = SPEC.rec != null ? SPEC.rec : Math.floor(sizes.length / 2);
+  b = makeBike(m, sizes[st.size]);
+  tune(b, m);
+  g = solve(b);
+
+  if (G) { world.remove(G); G.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
+  G = new THREE.Group(); world.add(G);
+  world.position.y = -g.yg;      // 지면이 y = 0
+  makeMats();
+  parts = {}; SPEC.hangF = null;
+  buildFrame(); buildFork(); buildWheels(); buildDrive(); buildCockpit(); buildSaddle(); buildCables();
+  if (st.fender) buildFenderRack();
+  if (st.decal) buildDecal();
+  buildRider();
+  poseCrank(st.crank);
+  frameCamera(false);
+  if (PT.on) ptScene();
+}
+
+// 브랜드 소재에 맞춰 그림용 치수를 다듬음. 스틸(크러스트)은 가는 원형 튜브, 카본(팔리)은 카테고리 프리셋의 굵은 성형 튜브를 그대로 씀
+function tune(b, m) {
+  const cat = m.category, carbon = BRAND.frame === 'carbon', cur = BRAND.id === 'cur', bar0 = b.barType;
+  SPEC.carbon = carbon;
+  if (cur) { b.spokes = Math.max(16, (b.spokes || 32) + (b.spokes % 2)); }      // 지금 도면: 도면의 튜브·림·스템·핸들바 치수를 그대로 씀
+  else if (carbon) { b.spokes = 24; b.bladeDia = 36; b.rimDepth = cat === 'gravel' ? 32 : 42; b.csDia = 28; b.ssDia = 15; }
+  else {
+    if (cat === 'road') Object.assign(b, { ttDia: 28.6, dtDia: 31.8, stDia: 28.6, htDia: 36, csDia: 22, ssDia: 16 });
+    else Object.assign(b, { ttDia: 28.6, dtDia: 35, stDia: 28.6, htDia: 44, csDia: 22, ssDia: 17 });
+    b.ssDrop = 22; b.bladeDia = 30; b.postDia = 27.2;
+    b.rimDepth = b.frontTire >= 55 ? 22 : 20; b.spokes = 32;
+  }
+  if (st.bar == null) st.bar = b.barType === 'drop' ? 'drop' : b.barType === 'riser' ? 'riser' : b.barType === 'swept' ? 'swept' : 'flat';
+  b.barType = st.bar;
+  const preset = !(cur && st.bar === bar0);
+  if (preset && st.bar === 'drop') Object.assign(b, { barWidth: cat === 'road' || cat === 'endurance' ? 420 : carbon ? 440 : 460, barReach: 75, barDrop: 120, stemAngle: -6 });
+  if (preset && st.bar === 'flat') Object.assign(b, { barWidth: 700, barRise: 0, barSweep: 12, stemAngle: 6 });
+  if (preset && st.bar === 'riser') Object.assign(b, { barWidth: 760, barRise: 30, barSweep: 25, stemAngle: 0 });
+  if (preset && st.bar === 'swept') Object.assign(b, { barWidth: 640, barRise: 35, barSweep: 120, stemAngle: 10, stemLen: Math.min(b.stemLen, 70) });
+  if (preset && st.bar !== 'drop' && b.stemLen > 90) b.stemLen = 80;
+  if (st.fender == null) st.fender = cat === 'touring';
+  if (st.crankStyle == null) st.crankStyle = carbon || cat === 'hardtail' ? 'modern' : cat === 'gravel' ? 'cnc' : 'classic';
+
+  // 안장 높이 = 인심 × 0.883 (BB 중심 ~ 안장 윗면)
+  b.saddleMode = 'bb'; b.saddleVal = Math.round(st.I * 10 * 0.883);
+  SPEC.cat = cat;
+  SPEC.dropZ = cat === 'road' ? 65 : 71;
+  SPEC.frontZ = cat === 'hardtail' ? 55 : 50;
+  SPEC.chainZ = cat === 'hardtail' ? 52 : 47;
+  SPEC.pedalZ = SPEC.chainZ + 14 + 54;
+  if (st.brake == null && carbon) st.brake = 'hyd';
+  if (st.brake == null) { const disc = cat !== 'road' || /EPO|Lightning/.test(m.model) ? DISC_STYLE.test(b.style) || cat === 'touring' : false; st.brake = !disc ? 'rim' : cat === 'hardtail' ? 'hyd' : 'mech'; }
+  SPEC.disc = st.brake !== 'rim';
+}
+
+function buildFrame() {
+  const fr = new THREE.Group(); addTo(fr); parts.frame = fr;
+  const mt = M.frame, R = g.R, dz = SPEC.dropZ, tireHalf = b.rearTire / 2;
+  const O3 = V(0, 0, 0), sAx = P3(g.s), uAx = P3(g.u), zAx = V(0, 0, 1);
+  const Jst = P3(g.Jst), Jtt = P3(g.Jtt), Jdt = P3(g.Jdt), dTT = Jtt.clone().sub(Jst).normalize(), dDT = Jdt.clone().normalize();
+  const rST = b.stDia / 2, rTT = b.ttDia / 2, rDT = b.dtDia / 2, rHT = b.htDia / 2, carbon = SPEC.carbon, rBB = carbon ? 28 : 21;
+  // BB 셸 (양 끝 면취)
+  lathe([[17, -35], [rBB - 1, -35], [rBB, -33.6], [rBB, 33.6], [rBB - 1, 35], [17, 35]], mt, fr, 48);
+  // 시트튜브 · 탑튜브 · 다운튜브 · 헤드튜브
+  const tST = cyl(O3, P3(g.stTop), rST, rST, mt, fr, 40);
+  const tTT = cyl(Jst, Jtt, carbon ? rTT * 0.84 : rTT, rTT, mt, fr, 40);
+  const tDT = cyl(O3, Jdt, rDT, rDT, mt, fr, 40);
+  const htTop = P3(g.T).addScaledVector(uAx, -6), htBot = P3(g.B).addScaledVector(uAx, 4);
+  cyl(htBot, htTop, carbon ? rHT * 1.14 : rHT, carbon ? rHT * 0.96 : rHT, mt, fr, 48);
+  SPEC.dtZ = carbon ? 1.2 : 1;
+  if (carbon) {
+    // 카본: 납작하게 성형한 튜브와 매끈하게 이어지는 접합부 (용접·러그·보강 링 없음)
+    tST.scale.z = 0.94; tTT.scale.x = 0.86; tTT.scale.z = 1.24; tDT.scale.z = SPEC.dtZ;
+    const blob = (p, r, sx, sy, sz) => { const m = ball(p, r, mt, fr); m.scale.set(sx, sy, sz); return m; };
+    blob(O3, 36, 1.12, 0.98, 1.16); blob(Jst, rTT + 3, 1, 1, 1.15); blob(Jtt, rTT * 1.02, 1, 0.9, 1.22); blob(Jdt, rDT * 0.98, 1, 1, 1.18);
+  } else {
+    cyl(htTop.clone().addScaledVector(uAx, 9), htTop, rHT + 1.3, rHT + 1.3, mt, fr, 48);      // 헤드튜브 보강 링
+    cyl(htBot, htBot.clone().addScaledVector(uAx, -9), rHT + 1.3, rHT + 1.3, mt, fr, 48);
+  }
+  // 용접 비드
+  if (!carbon) {
+  weld(Jtt.clone().addScaledVector(dTT, -70), dTT, rTT, P3(g.T), uAx, rHT, fr);
+  weld(Jdt.clone().addScaledVector(dDT, -70), dDT, rDT, P3(g.T), uAx, rHT, fr);
+  weld(Jst.clone().addScaledVector(dTT, 70), dTT.clone().negate(), rTT, O3, sAx, rST, fr);
+  weld(dDT.clone().multiplyScalar(90), dDT.clone().negate(), rDT, O3, zAx, rBB, fr);
+  weld(sAx.clone().multiplyScalar(90), sAx.clone().negate(), rST, O3, zAx, rBB, fr);
+  // 헤드 배지 (황동판)
+  { const hl = P3(g.T).distanceTo(P3(g.B)), h = Math.min(36, hl * 0.42);
+    const bd = mesh(new THREE.CylinderGeometry(rHT + 0.7, rHT + 0.7, h, 20, 1, true, Math.PI / 2 - 0.42, 0.84), M.brass, fr);
+    bd.position.copy(P3(g.T).lerp(P3(g.B), 0.5)); bd.quaternion.setFromUnitVectors(UPY, uAx.clone().negate()); }
+  // 시트 클램프
+  const clampP = P3(g.stTop).addScaledVector(sAx, -12);
+  cyl(clampP, P3(g.stTop).addScaledVector(sAx, 2), rST + 2.6, rST + 2.6, M.alu2, fr);
+  { const nb = V(-sAx.y, sAx.x, 0).negate(), cp = clampP.clone().addScaledVector(sAx, 7).addScaledVector(nb, -(rST + 6)); cyl(cp.clone().setZ(-9), cp.clone().setZ(9), 3.4, 3.4, M.steel, fr, 12); }
+  }
+  // 물병 케이지 보스: 다운튜브 위·아래, 시트튜브 앞
+  const nDT = V(-dDT.y, dDT.x, 0), nST = V(sAx.y, -sAx.x, 0), Ldt = Jdt.length();
+  [0.4 * Ldt, 0.4 * Ldt + 64].forEach(t => boss(dDT.clone().multiplyScalar(t).addScaledVector(nDT, rDT), nDT, fr));
+  [150, 214].forEach(t => { if (t < g.stCC - 60) boss(sAx.clone().multiplyScalar(t).addScaledVector(nST, rST), nST, fr); });
+  if (SPEC.cat !== 'road' && !carbon) [0.24 * Ldt, 0.24 * Ldt + 64].forEach(t => boss(dDT.clone().multiplyScalar(t).addScaledVector(nDT, -rDT), nDT.clone().negate(), fr));
+  // 체인스테이 · 시트스테이 (양쪽, 타이어를 피해 휘어짐)
+  const dirR = new THREE.Vector2(R.x, R.y).normalize();
+  const clear = Math.max(44, tireHalf + 13);
+  [-1, 1].forEach(s => {
+    const c0 = V(dirR.x * 12, dirR.y * 12, s * 23), c1 = V(R.x * 0.28, R.y * 0.28, s * (clear - 4)), c2 = V(R.x * 0.62, R.y * 0.62, s * clear), c3 = V(R.x + 18, R.y + 4, s * (dz - 3));
+    sweep([c0, c1, c2, c3], t => (b.csDia / 2) * (1 - (carbon ? 0.5 : 0.32) * t), mt, fr, 40, 16);
+    if (!carbon) { const d = c1.clone().sub(c0).normalize(); weld(c0.clone().addScaledVector(d, 45), d.clone().negate(), b.csDia / 2 * 0.95, O3, zAx, rBB, fr, 1.9); }
+    const ss0 = P3(g.ssTop, s * (rST - 3)), sm = P3({ x: g.ssTop.x * 0.55 + R.x * 0.45, y: g.ssTop.y * 0.55 + R.y * 0.45 }, s * clear), ss1 = V(R.x + 10, R.y + 12, s * (dz - 3));
+    const ss = sweep([ss0, sm, ss1], t => (b.ssDia / 2) * (1 - 0.3 * t), mt, fr, 40, 16);
+    (parts.stay = parts.stay || {})[s] = ss.userData.curve;
+    if (!carbon) { const d = sm.clone().sub(ss0).normalize(); weld(ss0.clone().addScaledVector(d, 40), d.clone().negate(), b.ssDia / 2 * 0.97, O3, sAx, rST, fr, 1.8); }
+    // 랙 마운트 (시트스테이 위쪽) · 드롭아웃 아일렛
+    if (SPEC.cat !== 'road' && !carbon) { const cv = ss.userData.curve, pp = cv.getPointAt(0.2); boss(pp.clone().add(V(0, 0, s * b.ssDia / 2 * 0.94)), V(0, 0, s), fr); }
+    const dp = mesh(plateGeo(50, 40, 7, 9), mt, fr); dp.position.set(R.x + 7, R.y + 7, s * dz); dp.rotation.z = 0.3;
+    if (!carbon) { boss(V(R.x - 6, R.y + 25, s * (dz + 3)), V(0, 0, s), fr); cyl(V(R.x, R.y, s * (dz + 3.4)), V(R.x, R.y, s * (dz + 9.5)), 9.5, 9, M.steel, fr, 6); }       // 아일렛 · 액슬 너트
+    else cyl(V(R.x, R.y, s * (dz + 3.4)), V(R.x, R.y, s * (dz + 6.5)), 8, 6.5, M.ano, fr, 20);                                                     // 스루액슬 캡
+  });
+  if (carbon) return;
+  // 브레이크 브리지
+  const bb2 = P3({ x: g.ssTop.x * 0.5 + R.x * 0.5, y: g.ssTop.y * 0.5 + R.y * 0.5 });
+  cyl(V(bb2.x + 6, bb2.y + 10, -clear + 2), V(bb2.x + 6, bb2.y + 10, clear - 2), 6, 6, mt, fr);
+  boss(V(bb2.x + 6, bb2.y + 10, 0).addScaledVector(V(-0.5, -0.86, 0), 6), V(-0.5, -0.86, 0), fr, false);     // 펜더 마운트
+}
+
+function buildFork() {
+  const fk = new THREE.Group(); addTo(fk); parts.fork = fk;
+  const C = P3(g.C), F = g.F, u = P3(g.u), n = P3(g.n), fz = SPEC.frontZ, bladeZ = Math.max(36, b.frontTire / 2 + 10);
+  const mt = M.frame, rB = b.bladeDia / 2;
+  // 헤드셋 하부 컵 · 스티어러 밑동
+  cyl(C, P3(g.B), b.htDia / 2 + 1.5, b.htDia / 2 + 1.5, M.alu2, fk, 40);
+  cyl(C.clone().addScaledVector(u, -1), C.clone().addScaledVector(u, 20), 18, 16, mt, fk, 32);
+  parts.blade = {};
+  [-1, 1].forEach(s => {
+    // 유니크라운: 블레이드가 스티어러 밑에서 바깥으로 휘어 내려옴
+    const at = (d, z, k = 0) => { const p = C.clone().addScaledVector(u, d).addScaledVector(n, k); p.z = s * z; return p; };
+    const top = [at(10, 5), at(26, bladeZ * 0.72), at(62, bladeZ)];
+    const pe = V(F.x, F.y + 7, s * fz);
+    const pts = b.forkType === 'curved'
+      ? [...top, at(b.forkLen * 0.6, bladeZ + 3), at(b.forkLen * 0.86, fz + 1, b.rake * 0.55), pe]
+      : [...top, top[2].clone().lerp(pe, 0.5).setZ(s * ((bladeZ + fz) / 2 + 2)), pe];
+    const bl = sweep(pts, t => rB * (t < 0.18 ? 1 : 1 - 0.42 * (t - 0.18) / 0.82), mt, fk, 64, 16);
+    parts.blade[s] = bl.userData.curve;
+    const dp = mesh(plateGeo(34, 34, 6, 9), mt, fk); dp.position.set(F.x, F.y + 6, s * fz);
+    if (SPEC.carbon) cyl(V(F.x, F.y, s * (fz + 3)), V(F.x, F.y, s * (fz + 6)), 8, 6.5, M.ano, fk, 20);
+    else { cyl(V(F.x, F.y, s * (fz + 3)), V(F.x, F.y, s * (fz + 9)), 9, 8.5, M.steel, fk, 6); boss(V(F.x - 12, F.y + 20, s * (fz + 2.5)), V(0, 0, s), fk); }                             // 펜더 아일렛
+    if (SPEC.cat !== 'road' && !SPEC.carbon) [0.42, 0.53, 0.64].forEach(t => { const pp = bl.userData.curve.getPointAt(t), r = rB * (1 - 0.42 * (t - 0.18) / 0.82); boss(pp.clone().add(V(0, 0, s * r * 0.96)), V(0, 0, s), fk); });   // 케이지 마운트 3구
+  });
+}
+
+function wheel(center, bsd, tire, hubHalf, isRear) {
+  const w = new THREE.Group(); w.position.copy(P3(center)); addTo(w);
+  const Rmid = bsd / 2 + tire / 2;
+  // 타이어
+  const tg = new THREE.TorusGeometry(Rmid, tire / 2, 28, 180);
+  mesh(tg, M.rubber, w);
+  // 림 (단면 회전체)
+  const rw = tire >= 55 ? 34 : tire >= 40 ? 28 : 23, d = b.rimDepth, r1 = bsd / 2 + 2, r0 = bsd / 2 - d;
+  lathe([[r0, -rw * 0.32], [r0 + 4, -rw / 2], [r1, -rw / 2], [r1 + 1.5, -rw / 2 + 2], [r1 - 3, -rw / 2 + 3], [r1 - 3, rw / 2 - 3], [r1 + 1.5, rw / 2 - 2], [r1, rw / 2], [r0 + 4, rw / 2], [r0, rw * 0.32], [r0, -rw * 0.32]], SPEC.carbon ? M.carbonRim : M.alu, w, 128);
+  // 허브
+  const fl = isRear ? [-36, 20] : [-34, 34];
+  lathe([[8, -hubHalf], [14, -hubHalf + 2], [14, fl[0] - 6], [28, fl[0] - 2], [28, fl[0] + 2], [17, fl[0] + 6], [15, 0], [17, fl[1] - 6], [28, fl[1] - 2], [28, fl[1] + 2], [16, fl[1] + 5], [16, hubHalf - 2], [8, hubHalf]], M.alu2, w, 48);
+  // 스포크 (3크로스 비슷하게)
+  const N = b.spokes, sp = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 6), M.steel, N);
+  sp.castShadow = true;
+  const rimR = r0 + 3, hubR = 26, mtx = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
+  for (let i = 0; i < N; i++) {
+    const side = i % 2 ? 1 : -1, k = Math.floor(i / 2), lead = (k % 2) ? 1 : -1;
+    const aH = (k / (N / 2)) * Math.PI * 2 + (side > 0 ? Math.PI / N : 0);
+    const aR = aH + lead * (3 * Math.PI * 2 / (N / 2)) * 0.5;
+    const ph = V(hubR * Math.cos(aH), hubR * Math.sin(aH), side > 0 ? fl[1] : fl[0]);
+    const pr = V(rimR * Math.cos(aR), rimR * Math.sin(aR), side * 3);
+    const dv = new THREE.Vector3().subVectors(pr, ph), L = dv.length();
+    q.setFromUnitVectors(UPY, dv.clone().normalize()); sc.set(1, L, 1);
+    mtx.compose(ph.clone().addScaledVector(dv, 0.5), q, sc); sp.setMatrixAt(i, mtx);
+  }
+  w.add(sp);
+  // 니플 · 밸브
+  const np = new THREE.InstancedMesh(new THREE.CylinderGeometry(2.1, 2.1, 11, 6), SPEC.carbon ? M.ano : M.brass, N); np.castShadow = true;
+  for (let i = 0; i < N; i++) {
+    const side = i % 2 ? 1 : -1, k = Math.floor(i / 2), lead = (k % 2) ? 1 : -1, aH = (k / (N / 2)) * Math.PI * 2 + (side > 0 ? Math.PI / N : 0), aR = aH + lead * (3 * Math.PI * 2 / (N / 2)) * 0.5;
+    const pr = V(rimR * Math.cos(aR), rimR * Math.sin(aR), side * 3); q.setFromUnitVectors(UPY, pr.clone().setZ(0).normalize()); sc.set(1, 1, 1);
+    mtx.compose(pr.addScaledVector(pr.clone().setZ(0).normalize(), -4), q, sc); np.setMatrixAt(i, mtx);
+  }
+  w.add(np);
+  { const av = Math.PI / N * 0.5 + 0.9; cyl(V((r0 + 2) * Math.cos(av), (r0 + 2) * Math.sin(av), 0), V((r0 - 34) * Math.cos(av), (r0 - 34) * Math.sin(av), 0), 3, 2.6, M.brass, w, 10); }
+  // 액슬 끝
+  zcyl(V(0, 0, 0), 7, hubHalf * 2 + 14, M.alu2, w, 16);
+  return w;
+}
+
+// 림 브레이크 (캔틸레버): 포크 블레이드·시트스테이의 피벗 보스에 암을 달고, 스트래들 케이블을 요크로 모아 올림
+//  c = 바퀴 축, dIn = 축에서 마운트 쪽으로 향하는 단위벡터, off = 암이 놓이는 쪽(앞바퀴는 앞, 뒷바퀴는 뒤), curves = 좌우 블레이드/스테이 곡선
+function rimBrake(c, dIn, off, curves, bsd, tire, hanger) {
+  const grp = new THREE.Group(); addTo(grp);
+  const body = st.comp === 'silver' ? M.alu : M.ano, rb = bsd / 2 - 5, rw = tire >= 55 ? 34 : tire >= 40 ? 28 : 23, c3 = P3(c), tips = [];
+  const at = (rad, f, z) => c3.clone().addScaledVector(dIn, rad).addScaledVector(off, f).setZ(z);
+  [-1, 1].forEach(s => {
+    let best = null, bd = 1e9;
+    for (let i = 0; i <= 80; i++) { const p = curves[s].getPointAt(i / 80), d = Math.abs(Math.hypot(p.x - c.x, p.y - c.y) - (rb - 27)); if (d < bd) { bd = d; best = p; } }
+    const zb = Math.abs(best.z), pv = best.clone().addScaledVector(off, 15);
+    cyl(best, pv, 5.2, 4.6, M.frame, grp, 14);                                              // 피벗 보스
+    cyl(pv.clone().addScaledVector(off, -1), pv.clone().addScaledVector(off, 9), 8.5, 7.5, body, grp, 20);   // 암 뿌리
+    cyl(pv.clone().addScaledVector(off, 9), pv.clone().addScaledVector(off, 12), 4.3, 4, M.steel, grp, 6);   // 피벗 볼트
+    const a1 = at(rb, 19, s * (zb + 5)), a2 = at(rb + 26, 19, s * (zb + 34));
+    sweep([pv.clone().addScaledVector(off, 4), a1, a2], t => 6.6 - 2.6 * t, body, grp, 28, 12);
+    // 패드 · 홀더 · 포스트
+    const mk = (w, h, d, mat, z) => { const m = mesh(new THREE.BoxGeometry(w, h, d), mat, grp); m.position.copy(at(rb, 19, s * z)); m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(off, dIn, V(0, 0, 1))); return m; };
+    mk(50, 11, 8, M.black, rw / 2 + 5.2); mk(54, 13, 3, body, rw / 2 + 10.6);
+    cyl(at(rb, 19, s * (rw / 2 + 11)), at(rb, 19, s * (zb + 6)), 3, 3, M.steel, grp, 10);
+    cyl(a2.clone().addScaledVector(off, -3), a2.clone().addScaledVector(off, 5), 3.4, 3.2, M.steel, grp, 6);   // 케이블 고정 볼트
+    tips.push(a2);
+  });
+  // 스트래들 케이블 · 요크 · 메인 케이블
+  const yk = at(bsd / 2 + tire + 34, 19, 0);
+  tips.forEach(t => cyl(t, yk, 0.9, 0.9, M.steel, grp, 6));
+  cyl(yk.clone().addScaledVector(off, -5), yk.clone().addScaledVector(off, 5), 5.5, 5.5, body, grp, 16);
+  cyl(yk, hanger, 0.9, 0.9, M.steel, grp, 6);
+}
+
+function buildWheels() {
+  parts.rearW = wheel(g.R, b.rearBSD, b.rearTire, SPEC.dropZ - 3, true);
+  parts.frontW = wheel(g.F, b.frontBSD, b.frontTire, SPEC.frontZ - 3, false);
+  if (!SPEC.disc) {
+    const dF = V(g.C.x - g.F.x, g.C.y - g.F.y, 0).normalize(), dR = V(g.ssTop.x - g.R.x, g.ssTop.y - g.R.y, 0).normalize();
+    SPEC.hangF = P3(g.T).addScaledVector(P3(g.u), -(b.upperStack + 3)).addScaledVector(P3(g.n), b.htDia / 2 + 16);
+    cyl(SPEC.hangF.clone().addScaledVector(P3(g.n), -18), SPEC.hangF.clone().addScaledVector(P3(g.n), 4), 2.6, 2.6, M.alu2, G, 10);            // 앞 케이블 행어
+    rimBrake(g.F, dF, V(dF.y, -dF.x, 0), parts.blade, b.frontBSD, b.frontTire, SPEC.hangF);
+    const hr = P3(g.stTop).add(V(-20, -4, 0)); cyl(P3(g.stTop).add(V(-4, -8, 0)), hr, 2.6, 2.6, M.alu2, G, 10);                                 // 뒤 케이블 행어
+    rimBrake(g.R, dR, V(-dR.y, dR.x, 0), parts.stay, b.rearBSD, b.rearTire, hr);
+  }
+  if (SPEC.disc) {
+    const rotor = (w, z, r, toward) => {
+      const sh = new THREE.Shape(); sh.absarc(0, 0, r, 0, Math.PI * 2);
+      const hole = (x, y, rr) => { const h = new THREE.Path(); h.absarc(x, y, rr, 0, Math.PI * 2, true); sh.holes.push(h); };
+      hole(0, 0, 17);
+      for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; hole(46 * Math.cos(a), 46 * Math.sin(a), 15.5); }
+      for (let i = 0; i < 24; i++) { const a = (i + 0.5) / 24 * Math.PI * 2, rr = r - (i % 2 ? 6 : 11); hole(rr * Math.cos(a), rr * Math.sin(a), 2.4); }
+      const geo = new THREE.ExtrudeGeometry(sh, { depth: 1.8, bevelEnabled: false, curveSegments: 28 }); geo.translate(0, 0, -0.9);
+      const m = mesh(geo, M.rotor, w); m.position.z = z;
+      // 캘리퍼 (바퀴와 같이 돌지 않게 프레임 쪽에)
+      const c = caliper(st.brake); G.add(c);
+      const wp = w.position; c.position.set(wp.x + toward.x * (r - 8), wp.y + toward.y * (r - 8), z);
+      c.rotation.z = Math.atan2(toward.y, toward.x) + Math.PI / 2;
+    };
+    const tR = new THREE.Vector2(-g.R.x * 0.3, 1).normalize(); tR.set(0.35, 0.94);
+    rotor(parts.rearW, -(SPEC.dropZ - 15), 80, { x: 0.45, y: 0.89 });
+    const tf = new THREE.Vector2(g.C.x - g.F.x, g.C.y - g.F.y).normalize();
+    rotor(parts.frontW, -(SPEC.frontZ - 12), 80, { x: tf.x * 0.4 - 0.85, y: tf.y * 0.4 + 0.1 });
+  }
+}
+
+function buildDrive() {
+  const R = g.R, cz = SPEC.chainZ;
+  // 회전하는 부분 (크랭크 · 체인링) 그룹
+  const crank = new THREE.Group(); addTo(crank); parts.crank = crank;
+  const ringT = b.ring, ringR = ringT * 12.7 / (2 * Math.PI);
+  // 크랭크 부품 슬롯: 'classic'(슬림 암 · 5암 스파이더) | 'cnc'(포켓 가공 암 · 다이렉트 마운트 링) | 'modern'(와이드 암 · 4암)
+  const cs = st.crankStyle, L = b.crankLen, armMat = cs === 'modern' && st.comp !== 'silver' ? M.ano : M.alu;
+  const ringGeo = (inner, holes) => {
+    const sh = gearShape(ringT, ringR, inner);
+    holes.forEach(([x, y, r]) => { const h = new THREE.Path(); h.absarc(x, y, r, 0, Math.PI * 2, true); sh.holes.push(h); });
+    const geo = new THREE.ExtrudeGeometry(sh, { depth: 3.4, bevelEnabled: false, curveSegments: 10 }); geo.translate(0, 0, cz - 1.7); return geo;
+  };
+  if (cs === 'cnc') {
+    // 일체형 다이렉트 마운트 링: 창 5개 + 락링
+    const rin = 25, rout = ringR - 11, rm = (rin + rout) / 2, wr = Math.min((rout - rin) / 2 - 2.5, rm * Math.sin(Math.PI / 5) - 5), hs = [];
+    for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2 + 0.31; hs.push([rm * Math.cos(a), rm * Math.sin(a), wr]); }
+    mesh(ringGeo(15, hs), M.alu2, crank);
+    cyl(V(0, 0, cz + 1.7), V(0, 0, cz + 6), 23.5, 21, M.alu, crank, 40);
+  } else {
+    mesh(ringGeo(ringR - 17, []), M.alu2, crank);
+    const rb = ringR - 12.5, angs = cs === 'modern' ? [0.42, 1.78, 0.42 + Math.PI, 1.78 + Math.PI] : [0, 1, 2, 3, 4].map(i => i / 5 * Math.PI * 2 + 0.63);
+    angs.forEach(a => {
+      const e = V(rb * Math.cos(a), rb * Math.sin(a), cz + 3.4);
+      if (cs === 'modern') { const m = mesh(armGeo(rb, 13, 8.5, 6, 2), armMat, crank); m.position.z = cz + 4.5; m.rotation.z = a; }
+      else cyl(V(0, 0, cz + 7), e, 8.5, 5.2, M.alu, crank, 16);
+      cyl(V(e.x, e.y, cz - 2.4), V(e.x, e.y, cz + 8), 4.3, 4, M.steel, crank, 6);     // 체인링 볼트
+    });
+  }
+  zcyl(V(0, 0, 0), cs === 'modern' ? 15 : 12, 2 * 68, M.alu2, crank, 28);
+  const A = { classic: [14.5, 9.5, 9, 2.6], cnc: [17.5, 11.5, 12, 3], modern: [22, 14.5, 16, 5.5] }[cs] || [14.5, 9.5, 9, 2.6];
+  const arm = (z, s) => {
+    const ag = new THREE.Group(), o = Math.sign(z), t = A[2]; ag.position.z = z; ag.rotation.z = s < 0 ? Math.PI : 0; crank.add(ag);
+    mesh(armGeo(L, ...A), armMat, ag);
+    if (cs === 'cnc') { const pk = mesh(armGeo(L - 64, 6, 4, 1.2, 0.4), M.alu2, ag); pk.position.set(32, 0, o * (t / 2 + 0.15)); }    // 가공 포켓
+    if (cs === 'modern') cyl(V(0, 0, o * (t / 2 - 1)), V(0, 0, o * (t / 2 + 2.5)), 11, 10, M.black, ag, 28);                        // 프리로드 캡
+    else { cyl(V(0, 0, o * (t / 2 - 1)), V(0, 0, o * (t / 2 + 3.2)), cs === 'cnc' ? 10 : 8.5, cs === 'cnc' ? 9 : 6.5, cs === 'cnc' ? M.alu2 : M.steel, ag, 24); }   // 더스트 캡
+    cyl(V(L, 0, o * (t / 2 - 1)), V(L, 0, o * (t / 2 + 1.6)), 9, 8.4, M.steel, ag, 6);                                             // 페달 축 너트
+  };
+  arm(cz + 14, 1); arm(-(cz + 14), -1);
+  // 페달 (수평 유지, 매 프레임 위치만 바꿈)
+  const pedal = (s) => {
+    const p = new THREE.Group(); addTo(p);
+    const plat = mesh(new THREE.BoxGeometry(98, 20, 92), M.dark, p); plat.position.z = s * SPEC.pedalZ;
+    cyl(V(0, 0, s * (cz + 14)), V(0, 0, s * (SPEC.pedalZ + 48)), 6, 6, M.alu2, p);
+    return p;
+  };
+  parts.pedalR = pedal(1); parts.pedalL = pedal(-1);
+  // 카세트
+  const cogs = SPEC.cat === 'road' ? [11, 12, 13, 14, 15, 17, 19, 21, 24, 28] : SPEC.cat === 'touring' ? [11, 13, 15, 17, 19, 21, 24, 28, 32, 36] : [11, 13, 15, 17, 19, 21, 24, 28, 32, 37, 42];
+  const cas = new THREE.Group(); cas.position.set(R.x, R.y, 0); addTo(cas); parts.cassette = cas;
+  let useI = cogs.findIndex(c => c >= b.cog); if (useI < 0) useI = cogs.length - 1;
+  const cogZ = i => cz - 6 - i * 3.6 + (cogs.length - 1) * 1.2;
+  cogs.forEach((c, i) => gear(c, cogZ(i), 1.8, i % 2 ? M.alu2 : M.alu, cas, 14));
+  const zc = cogZ(useI), rc = cogs[useI] * 12.7 / (2 * Math.PI);
+  // 뒷변속기
+  const U = V(R.x + 6, R.y - rc - 24, zc + 2), Lp = V(R.x + 26, R.y - rc - 86, zc + 2);
+  const rd = new THREE.Group(); addTo(rd);
+  [U, Lp].forEach(p => { const pu = gear(11, p.z, 4, M.dark, rd, 3); pu.position.set(p.x, p.y, 0); });
+  const cage = mesh(new THREE.BoxGeometry(22, Math.hypot(Lp.x - U.x, Lp.y - U.y) + 34, 3), M.alu2, rd);
+  cage.position.set((U.x + Lp.x) / 2, (U.y + Lp.y) / 2, zc + 9); cage.rotation.z = Math.atan2(Lp.y - U.y, Lp.x - U.x) + Math.PI / 2;
+  const body = mesh(new THREE.BoxGeometry(26, 62, 20), M.dark, rd);
+  body.position.set(R.x - 4, R.y - 18, zc + 22); body.rotation.z = -0.25;
+  // 체인 (체인링 앞을 감고 → 아래 풀리 → 위 풀리 → 스프라켓 뒤를 감아 → 위로 돌아옴)
+  const pts = [];
+  const zr = cz, zcs = zc;
+  for (let a = 90; a >= -90; a -= 15) pts.push(V(ringR * Math.cos(a * Math.PI / 180), ringR * Math.sin(a * Math.PI / 180), zr));
+  const lerpZ = t => zr + (zcs - zr) * t;
+  pts.push(V(Lp.x + 30, Lp.y - 9, lerpZ(0.85)), V(Lp.x, Lp.y - 12, zcs), V(Lp.x - 12, Lp.y + 2, zcs), V(U.x + 13, U.y - 2, zcs), V(U.x + 9, U.y + 10, zcs));
+  for (let a = -70; a >= -270; a -= 20) pts.push(V(R.x + rc * Math.cos(a * Math.PI / 180), R.y + rc * Math.sin(a * Math.PI / 180), zcs));
+  pts.push(V(R.x * 0.5, (rc + ringR) / 2 + (R.y) * 0.5, lerpZ(0.5)));
+  const curve = new THREE.CatmullRomCurve3(pts, true, 'centripetal');
+  // 체인: 링크 판과 롤러를 피치(12.7 mm)마다 놓음
+  const NL = Math.round(curve.getLength() / 12.7 / 2) * 2;
+  const psh = new THREE.Shape(); psh.absarc(0, 0, 4.1, Math.PI / 2, Math.PI * 1.5); psh.absarc(12.7, 0, 4.1, -Math.PI / 2, Math.PI / 2); psh.closePath();
+  const pgeo = new THREE.ExtrudeGeometry(psh, { depth: 0.9, bevelEnabled: false, curveSegments: 5 }); pgeo.translate(0, 0, -0.45);
+  const plates = new THREE.InstancedMesh(pgeo, M.chain, NL * 2), rollers = new THREE.InstancedMesh(new THREE.CylinderGeometry(3.8, 3.8, 5.4, 10), M.steel, NL);
+  plates.castShadow = rollers.castShadow = true; plates.frustumCulled = rollers.frustumCulled = false;
+  addTo(plates); addTo(rollers);
+  parts.chain = { curve, N: NL, plates, rollers, phase: 0 };
+  poseChain(0);
+}
+const _m = new THREE.Matrix4(), _x = new THREE.Vector3(), _y = new THREE.Vector3(), _z = new THREE.Vector3(), _p = new THREE.Vector3();
+function poseChain(ph) {
+  const c = parts.chain; if (!c) return;
+  const N = c.N, pts = []; c.phase = ph;
+  for (let i = 0; i < N; i++) pts.push(c.curve.getPointAt((((i + ph) / N) % 1 + 1) % 1));
+  for (let i = 0; i < N; i++) {
+    const a = pts[i], e = pts[(i + 1) % N], off = i % 2 ? 2.5 : 3.6;
+    _x.subVectors(e, a).normalize(); _z.set(0, 0, 1).addScaledVector(_x, -_x.z).normalize(); _y.crossVectors(_z, _x);
+    for (let k = 0; k < 2; k++) { _p.copy(a).addScaledVector(_z, k ? off : -off); _m.makeBasis(_x, _y, _z).setPosition(_p); c.plates.setMatrixAt(i * 2 + k, _m); }
+    _m.makeBasis(_x, _z, _y.clone().negate()).setPosition(a); c.rollers.setMatrixAt(i, _m);
+  }
+  c.plates.instanceMatrix.needsUpdate = true; c.rollers.instanceMatrix.needsUpdate = true;
+}
+
+function poseCrank(a) {
+  if (!parts.crank) return;
+  parts.crank.rotation.z = a;
+  const L = b.crankLen;
+  parts.pedalR.position.set(L * Math.cos(a), L * Math.sin(a), 0);
+  parts.pedalL.position.set(L * Math.cos(a + Math.PI), L * Math.sin(a + Math.PI), 0);
+  if (parts.rider) poseRider(a);
+}
+
+function buildCockpit() {
+  const ck = new THREE.Group(); addTo(ck); parts.cockpit = ck;
+  const T = P3(g.T), up = P3(g.u).multiplyScalar(-1), E = P3(g.E), Q = P3(g.Q);
+  // 상부 헤드셋 · 스페이서 · 스티어러
+  const t1 = T.clone().addScaledVector(up, b.upperStack), t2 = t1.clone().addScaledVector(up, b.spacers), t3 = t2.clone().addScaledVector(up, b.stemH);
+  cyl(T.clone().addScaledVector(up, -4), t1, b.htDia / 2 + 1.5, b.htDia / 2 - 2, M.alu2, ck);
+  cyl(t1, t2, 17.5, 17.5, M.dark, ck);
+  cyl(t2, t3, 19.5, 19.5, M.alu, ck);   // 스템 클램프
+  cyl(t3, t3.clone().addScaledVector(up, 4), 17, 15, M.alu2, ck);
+  // 스템
+  cyl(Q, E, 15, 13, M.alu, ck);
+  zcyl(E, 19, 46, M.alu, ck);
+  // 핸들바
+  const W = b.barWidth / 2, tube = 11.9;
+  const tapeOn = b.barType === 'drop';
+  if (b.barType === 'drop') {
+    const R0 = b.barReach, Dp = b.barDrop, flare = SPEC.cat === 'road' || SPEC.cat === 'endurance' ? 0 : SPEC.carbon ? 12 : 26;
+    cyl(V(E.x, E.y, -60), V(E.x, E.y, 60), 15.9, 15.9, M.alu, ck);
+    [-1, 1].forEach(s => {
+      const pts = [V(E.x, E.y, s * 60), V(E.x + 2, E.y, s * (W - 40)), V(E.x + R0 * 0.55, E.y + 1, s * (W - 8)), V(E.x + R0 + 10, E.y - Dp * 0.18, s * W), V(E.x + R0 + 12, E.y - Dp * 0.55, s * (W + flare * 0.5)), V(E.x + R0 * 0.75, E.y - Dp * 0.97, s * (W + flare * 0.85)), V(E.x + R0 * 0.3, E.y - Dp, s * (W + flare)), V(E.x - 30, E.y - Dp + 10, s * (W + flare))];
+      sweep(pts.slice(0, 2), tube + 0.6, M.alu, ck, 6, 16);
+      sweep(pts.slice(1), tube + 1.6, M.tape, ck, 64, 16, 'centripetal');
+      // 후드 · 레버
+      const hood = mesh(new THREE.CapsuleGeometry(14, 52, 6, 16), M.black, ck);
+      hood.position.set(E.x + R0 + 20, E.y + 18, s * (W + 2)); hood.rotation.z = -1.2;
+      const lv = [V(E.x + R0 + 42, E.y + 8, s * (W + 3)), V(E.x + R0 + 44, E.y - Dp * 0.45, s * (W + flare * 0.4)), V(E.x + R0 + 30, E.y - Dp * 0.85, s * (W + flare * 0.7))];
+      sweep(lv, t => 6 - 2 * t, M.alu2, ck, 24, 10);
+      SPEC['hand' + s] = V(E.x + R0 + 16, E.y + 26, s * (W + 2));
+    });
+  } else {
+    const rise = b.barType === 'flat' ? 0 : b.barRise, sw = b.barType === 'swept' ? b.barSweep : b.barSweep * 0.6;
+    cyl(V(E.x, E.y, -55), V(E.x, E.y, 55), 15.9, 15.9, M.alu, ck);
+    [-1, 1].forEach(s => {
+      let pts;
+      if (b.barType === 'swept') pts = [V(E.x, E.y, s * 55), V(E.x + 30, E.y + rise * 0.4, s * W * 0.45), V(E.x + 10, E.y + rise * 0.9, s * W * 0.85), V(E.x - sw * 0.55, E.y + rise, s * W), V(E.x - sw, E.y + rise, s * W * 0.94)];
+      else pts = [V(E.x, E.y, s * 55), V(E.x, E.y + rise * 0.3, s * 110), V(E.x - sw * 0.3, E.y + rise, s * (W - 140)), V(E.x - sw, E.y + rise, s * W)];
+      sweep(pts, tube, M.alu, ck, 48, 16);
+      // 그립 · 레버
+      const end = pts[pts.length - 1], prev = pts[pts.length - 2];
+      const dir = new THREE.Vector3().subVectors(end, prev).normalize();
+      const gA = end.clone().addScaledVector(dir, -125), gB = end.clone().addScaledVector(dir, 4);
+      cyl(gA, gB, 16, 16.5, st.saddle === 'brown' ? M.tape : M.black, ck);
+      cyl(gA.clone().addScaledVector(dir, -16), gA.clone(), 17, 17, M.alu2, ck);
+      sweep([gA.clone().add(V(14, 2, 0)), gA.clone().addScaledVector(dir, 22).add(V(30, -8, 0)), gA.clone().addScaledVector(dir, 88).add(V(28, -14, 0))], t => 4.5 - 1.5 * t, M.alu2, ck, 20, 10);
+      SPEC['hand' + s] = end.clone().addScaledVector(dir, -60).add(V(0, 14, 0));
+    });
+  }
+}
+
+// 케이블 하우징 · 브레이크 호스
+function buildCables() {
+  const cb = new THREE.Group(); addTo(cb);
+  const E = P3(g.E), Jdt = P3(g.Jdt), dDT = Jdt.clone().normalize(), drop = b.barType === 'drop', W = b.barWidth / 2, rise = b.barType === 'flat' || drop ? 0 : b.barRise;
+  const start = s => drop ? V(E.x + 4, E.y - 13, s * 62) : V(E.x + (b.barType === 'swept' ? 8 : -6) + 16, E.y + rise * 0.6 - 8, s * Math.max(90, W - 190));
+  const fwd = s => drop ? V(E.x + 78, E.y - 62, s * 46) : V(E.x + 105, E.y - 40, s * 70);
+  // 뒤 변속 · 뒤 브레이크: 핸들바 → 헤드튜브 앞 → 다운튜브 옆
+  if (!SPEC.carbon) [-1, 1].forEach(s => {
+    const end = Jdt.clone().addScaledVector(dDT, -(b.htDia / 2 + 62)); end.z = s * (b.dtDia / 2 + 1.5); end.y -= 3;
+    const mid = Jdt.clone().addScaledVector(dDT, -(b.htDia / 2 + 6)).add(V(34, 22, 0)); mid.z = s * (b.htDia / 2 + 9);
+    sweep([start(s), fwd(s), mid, end], 2.4, M.black, cb, 48, 8, 'centripetal');
+    cyl(end.clone().addScaledVector(dDT, 4), end.clone().addScaledVector(dDT, -9), 3.6, 3.6, M.alu2, cb, 10);   // 케이블 스톱
+  });
+  // 앞 브레이크 호스: 핸들바 → 왼쪽 포크 블레이드 뒤쪽을 따라 캘리퍼까지
+  if (!SPEC.disc && SPEC.hangF) sweep([start(-1).add(V(0, -6, 6)), fwd(-1).add(V(10, -10, -20)), SPEC.hangF.clone().add(V(22, 60, -8)), SPEC.hangF], 2.4, M.black, cb, 48, 8, 'centripetal');
+  if (SPEC.disc && parts.blade && !SPEC.carbon) {
+    const cv = parts.blade[-1], bp = t => cv.getPointAt(t).add(V(-b.bladeDia / 2 - 1, 0, -3));
+    sweep([start(-1).add(V(0, -6, 6)), fwd(-1).add(V(22, -34, -10)), bp(0.2), bp(0.45), bp(0.7), bp(0.86).add(V(-14, 0, 0))], 2.4, M.black, cb, 56, 8, 'centripetal');
+  }
+}
+
+function buildSaddle() {
+  const sd = new THREE.Group(); addTo(sd); parts.saddle = sd;
+  const s = P3(g.s), top = g.topY, Sx = g.Sx;
+  // 싯포스트 (시트튜브 축) + 헤드
+  const postTop = V(g.Sa.x, g.Sa.y, 0).addScaledVector(s, -46);
+  cyl(P3(g.stTop).addScaledVector(s, -30), postTop, b.postDia / 2, b.postDia / 2, SPEC.carbon ? M.ano : M.alu, sd);
+  const head = mesh(new THREE.BoxGeometry(46, 16, 34), M.alu2, sd); head.position.set(Sx + 0, top - 34, 0);
+  cyl(postTop, V(Sx, top - 34, 0), b.postDia / 2, 9, M.alu2, sd);
+  // 안장: 위에서 본 윤곽을 둥글게 돌출
+  const L = b.saddleLen, nose = L * 0.52, tail = -L * 0.48, sh = new THREE.Shape();
+  const half = x => { const t = (x - tail) / (nose - tail); return t < 0.08 ? 60 + 16 * (t / 0.08) : t < 0.42 ? 76 - (t - 0.08) * 110 : t < 0.9 ? 38.6 - (t - 0.42) * 50 : 14.6 * (1 - (t - 0.9) / 0.1 * 0.5); };
+  const N = 30, pts = [];
+  for (let i = 0; i <= N; i++) { const x = tail + (nose - tail) * i / N; pts.push([x, half(x)]); }
+  sh.moveTo(pts[0][0], -pts[0][1]);
+  pts.forEach(([x, w]) => sh.lineTo(x, -w)); [...pts].reverse().forEach(([x, w]) => sh.lineTo(x, w)); sh.closePath();
+  const geo = new THREE.ExtrudeGeometry(sh, { depth: 14, bevelEnabled: true, bevelThickness: 11, bevelSize: 9, bevelSegments: 6, curveSegments: 6 });
+  geo.rotateX(Math.PI / 2);   // 돌출 방향이 아래(-y)
+  // 뒤가 살짝 올라가게 휨
+  const pa = geo.attributes.position;
+  for (let i = 0; i < pa.count; i++) { const x = pa.getX(i), t = (x - tail) / (nose - tail); pa.setY(i, pa.getY(i) + 9 * Math.pow(1 - t, 2) - 6 * Math.pow(t, 3)); }
+  geo.computeVertexNormals();
+  const saddle = mesh(geo, M.saddle, sd); saddle.position.set(Sx, top - 11, 0);
+  // 레일
+  [-1, 1].forEach(k => sweep([V(Sx + nose * 0.62, top - 16, k * 9), V(Sx + 40, top - 34, k * 22), V(Sx - 60, top - 34, k * 22), V(Sx + tail * 0.72, top - 14, k * 32)], 3.5, M.alu2, sd, 24, 8));
+}
+
+function buildFenderRack() {
+  const f = new THREE.Group(); addTo(f);
+  const arcF = (c, R0, a0, a1, w) => {
+    const geo = new THREE.TorusGeometry(R0, 3, 10, 96, (a1 - a0) * Math.PI / 180);
+    const m = mesh(geo, M.fender, f); m.position.copy(P3(c)); m.rotation.z = a0 * Math.PI / 180; m.scale.z = w / 6;
+  };
+  arcF(g.R, g.Rr + 16, 12, 200, b.rearTire + 22);
+  arcF(g.F, g.Rf + 16, -20, 160, b.frontTire + 22);
+  // 펜더 스테이
+  [-1, 1].forEach(s => {
+    cyl(V(g.R.x + 4, g.R.y + 4, s * (SPEC.dropZ - 2)), V(g.R.x - (g.Rr + 16) * 0.82, g.R.y + (g.Rr + 16) * 0.57, s * (b.rearTire / 2 + 10)), 2.4, 2.4, M.alu2, f);
+    cyl(V(g.F.x, g.F.y + 4, s * (SPEC.frontZ - 2)), V(g.F.x + (g.Rf + 16) * 0.8, g.F.y + (g.Rf + 16) * 0.6, s * (b.frontTire / 2 + 10)), 2.4, 2.4, M.alu2, f);
+  });
+  // 리어 랙
+  const y = g.R.y + g.Rr + 64, x0 = g.R.x - 150, x1 = g.R.x + 130, rz = Math.max(60, b.rearTire / 2 + 26), rm = M.dark;
+  [-1, 1].forEach(s => {
+    cyl(V(x0, y, s * rz), V(x1, y, s * rz), 5, 5, rm, f);
+    cyl(V(x0 + 10, y, s * rz), V(g.R.x - 8, g.R.y + 18, s * (SPEC.dropZ + 4)), 4.5, 4.5, rm, f);
+    cyl(V(x0 + 120, y, s * rz), V(g.R.x + 14, g.R.y + 24, s * (SPEC.dropZ + 4)), 4.5, 4.5, rm, f);
+    cyl(V(x1, y, s * rz), V(g.ssTop.x - 6, g.ssTop.y - 8, s * 20), 3.5, 3.5, rm, f);
+  });
+  for (let x = x0; x <= x1; x += 70) cyl(V(x, y, -rz), V(x, y, rz), 4, 4, rm, f);
+}
+
+// 다운튜브 레터링 (원통 UV에 글자를 그린 투명 텍스처)
+function buildDecal() {
+  const a = V(0, 0, 0), e = P3(g.Jdt), d = new THREE.Vector3().subVectors(e, a), Lfull = d.length();
+  const L = Lfull * 0.5, r = b.dtDia / 2 + 0.25, circ = 2 * Math.PI * r;
+  const W = 512, pxmm = W / circ, H = Math.min(2048, Math.round(L * pxmm));
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d');
+  const lum = new THREE.Color(st.color).getHSL({}).l;
+  x.fillStyle = lum > 0.45 ? '#1c1c1c' : '#f4f1ea';
+  x.font = `800 ${Math.round(23 * pxmm)}px Pretendard, sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle';
+  const txt = BRAND.id === 'cur' ? (CUR.decal || BRAND.short) : BRAND.short;
+  if (!txt) return;
+  [W * 0.5, 0, W].forEach(cx => { x.save(); x.translate(cx, H / 2); x.rotate(-Math.PI / 2); x.fillText(txt, 0, 0); x.restore(); });
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+  const mat = new THREE.MeshPhysicalMaterial({ map: tex, transparent: true, roughness: M.frame.roughness, clearcoat: M.frame.clearcoat, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+  const geo = new THREE.CylinderGeometry(r, r, L, 64, 1, true, Math.PI, Math.PI * 2);
+  const m = new THREE.Mesh(geo, mat); addTo(m, parts.frame);
+  m.position.copy(a).addScaledVector(d, 0.5); m.quaternion.setFromUnitVectors(UPY, d.clone().normalize()); m.scale.z = SPEC.dtZ || 1;
+}
+
+// ─────────── 라이더 (마네킹) ───────────
+let RB = null;   // 몸 치수
+function bodyDims() {
+  const H = st.H * 10, I = st.I * 10, leg = 1.04 * I;
+  return { H, I, thigh: leg * 0.51, shank: leg * 0.49, torso: 0.29 * H, upper: 0.186 * H, fore: 0.19 * H, neck: 0.075 * H, head: 0.062 * H,
+    hipW: 0.05 * H, shW: 0.098 * H, hipUp: 0.035 * H, ankleBack: 0.075 * H, ankleUp: 0.04 * H };
+}
+// 2관절 IK: a(뿌리) · c(끝) · 길이 l1, l2, bend = 무릎/팔꿈치가 향할 방향
+function ik2(a, c, l1, l2, bend) {
+  const d = new THREE.Vector3().subVectors(c, a); let L = d.length();
+  const Lc = Math.min(L, (l1 + l2) * 0.9995), dir = d.clone().normalize();
+  const x = (l1 * l1 - l2 * l2 + Lc * Lc) / (2 * Lc), h = Math.sqrt(Math.max(0, l1 * l1 - x * x));
+  const perp = bend.clone().addScaledVector(dir, -bend.dot(dir)).normalize();
+  const j = a.clone().addScaledVector(dir, x).addScaledVector(perp, h);
+  const end = a.clone().addScaledVector(dir, Lc);
+  return { j, end, straight: L > l1 + l2 };
+}
+// 길이 1짜리 회전체 팔다리 (매 프레임 위치·길이만 바꿈). prof = [[위치 0~1, 반지름 mm], ...], k = 키 비율
+function limb(prof, mat, k) {
+  return mesh(new THREE.LatheGeometry(prof.map(([v, r]) => new THREE.Vector2(r * k, v - 0.5)), 28), mat, parts.rider);
+}
+function place(m, a, c, zs = 1, xs = 1) {
+  const d = new THREE.Vector3().subVectors(c, a), L = d.length();
+  m.position.copy(a).addScaledVector(d, 0.5); m.quaternion.setFromUnitVectors(UPY, d.normalize()); m.scale.set(xs, L, zs);
+}
+// 몸통: 척추 곡선(xy 평면)을 따라 둥근 사각 타원 단면을 이어 붙임. secs = [{p, t, rn(앞뒤), rz(좌우)}]
+function loft(secs, mat, parent, ring = 32) {
+  const pos = [], idx = [];
+  secs.forEach(sc => {
+    const nx = -sc.t.y, ny = sc.t.x;
+    for (let j = 0; j < ring; j++) {
+      const a = j / ring * Math.PI * 2, c = Math.cos(a), sn = Math.sin(a), cx = Math.sign(c) * Math.pow(Math.abs(c), 0.84), sz = Math.sign(sn) * Math.pow(Math.abs(sn), 0.84);
+      pos.push(sc.p.x + nx * cx * sc.rn, sc.p.y + ny * cx * sc.rn, sz * sc.rz);
+    }
+  });
+  for (let i = 0; i < secs.length - 1; i++) for (let j = 0; j < ring; j++) {
+    const a = i * ring + j, a1 = i * ring + (j + 1) % ring, bq = a + ring, b1 = a1 + ring; idx.push(a, a1, bq, a1, b1, bq);
+  }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(idx); geo.computeVertexNormals();
+  return mesh(geo, mat, parent);
+}
+function buildRider() {
+  const rd = new THREE.Group(); addTo(rd); parts.rider = rd; rd.visible = riderShown();
+  RB = bodyDims(); const B = RB, H = B.H, k = H / 1780, R = {};
+  solveUpper();
+  ['L', 'R'].forEach(q => {
+    // 허벅지: 위쪽은 빕 숏, 무릎 쪽은 맨살 / 정강이: 종아리 + 양말
+    R['thighA' + q] = limb([[0, 86], [0.12, 90], [0.4, 84], [0.66, 70]], M.bib, k);
+    R['thighB' + q] = limb([[0.66, 69], [0.85, 60], [1, 55]], M.skin, k);
+    R['shankA' + q] = limb([[0, 54], [0.14, 58], [0.32, 61], [0.55, 50], [0.74, 40]], M.skin, k);
+    R['shankB' + q] = limb([[0.74, 41], [0.9, 37], [1, 36]], M.sock, k);
+    R['knee' + q] = ball(V(), 56 * k, M.skin, rd); R['ankle' + q] = ball(V(), 37 * k, M.sock, rd); R['hip' + q] = ball(V(), 88 * k, M.bib, rd);
+    R['shoe' + q] = limb([[0, 22], [0.06, 36], [0.2, 43], [0.55, 47], [0.82, 43], [0.95, 30], [1, 12]], M.shoe, k);
+    // 팔: 저지 소매 + 맨살 + 장갑
+    R['upperA' + q] = limb([[0, 52], [0.25, 54], [0.5, 49]], M.jersey, k);
+    R['upperB' + q] = limb([[0.5, 47], [0.8, 42], [1, 40]], M.skin, k);
+    R['fore' + q] = limb([[0, 41], [0.22, 44], [0.6, 36], [1, 29]], M.skin, k);
+    R['elbow' + q] = ball(V(), 41 * k, M.skin, rd); R['shoulder' + q] = ball(V(), 58 * k, M.jersey, rd);
+    R['hand' + q] = ball(V(), 36 * k, M.glove, rd);
+  });
+  parts.R = R;
+  // 몸통 (자세가 정해지면 고정): 등이 살짝 굽은 척추 곡선
+  const hip = SPEC.hip, sh = SPEC.shoulder, td = new THREE.Vector3().subVectors(sh, hip).normalize(), bk = V(-td.y, td.x, 0);
+  const p0 = hip.clone().addScaledVector(td, -78 * k), p2 = sh.clone().addScaledVector(td, 40 * k), p1 = p0.clone().lerp(p2, 0.5).addScaledVector(bk, 0.15 * B.torso);
+  const spine = new THREE.QuadraticBezierCurve3(p0, p1, p2);
+  const sec = (t, rz, rn) => ({ p: spine.getPoint(t), t: spine.getTangent(t), rz: rz * k, rn: rn * k });
+  loft([sec(0, 18, 14), sec(0.03, 100, 66), sec(0.1, 150, 96), sec(0.22, 162, 104), sec(0.34, 150, 98), sec(0.44, 141, 94)], M.bib, rd);
+  loft([sec(0.43, 142, 95), sec(0.56, 148, 100), sec(0.7, 162, 108), sec(0.82, 172, 104), sec(0.9, 160, 90), sec(0.955, 105, 72), sec(1, 60, 56)], M.jersey, rd);
+  // 목 · 머리 · 선글라스 · 헬멧
+  const nd = td.clone().lerp(V(0.5, 0.87, 0), 0.6).normalize(), nb = spine.getPoint(0.97), nt = nb.clone().addScaledVector(nd, B.neck * 0.95);
+  place(limb([[0, 60], [0.35, 52], [1, 54]], M.skin, k), nb, nt);
+  const hg = new THREE.Group(), hr = B.head; hg.position.copy(nt).add(V(0.22 * hr, 0.62 * hr, 0)); hg.rotation.z = -0.12; rd.add(hg);
+  const head = mesh(new THREE.SphereGeometry(hr, 36, 24), M.skin, hg); head.scale.set(0.9, 1.06, 0.74);
+  const jaw = mesh(new THREE.SphereGeometry(hr * 0.62, 24, 16), M.skin, hg); jaw.position.set(hr * 0.2, -hr * 0.52, 0); jaw.scale.set(1, 0.9, 0.92);
+  const lens = mesh(new THREE.SphereGeometry(hr, 36, 8, Math.PI - 1.15, 2.3, 1.3, 0.34), M.lens, hg); lens.scale.set(0.93, 1.06, 0.775);
+  const hel = mesh(new THREE.SphereGeometry(hr, 40, 20, 0, Math.PI * 2, 0, Math.PI * 0.5), M.helmet, hg); hel.position.set(-0.08 * hr, 0.2 * hr, 0); hel.rotation.z = -0.16; hel.scale.set(1.12, 1.0, 0.86);
+}
+// 상체: 손이 핸들바에 닿도록 몸통 각도를 찾음 (팔은 약간 굽힘)
+function solveUpper() {
+  const B = RB, hip = V(g.Sx - 30, g.topY + B.hipUp, 0);
+  const hand = SPEC.hand1.clone(); hand.z = 0;
+  const arm = B.upper + B.fore, target = arm * 0.93;
+  let lo = 8, hi = 88, phi = 45;
+  const sh = p => hip.clone().add(V(B.torso * Math.cos(p * Math.PI / 180), B.torso * Math.sin(p * Math.PI / 180), 0));
+  if (sh(lo).distanceTo(hand) > target) phi = lo; else if (sh(hi).distanceTo(hand) < target) phi = hi;
+  else { for (let i = 0; i < 30; i++) { phi = (lo + hi) / 2; if (sh(phi).distanceTo(hand) < target) lo = phi; else hi = phi; } }
+  SPEC.hip = hip; SPEC.phi = phi; SPEC.shoulder = sh(phi);
+}
+function poseRider(a) {
+  const R = parts.R, B = RB; if (!R) return;
+  const hip = SPEC.hip, sh = SPEC.shoulder, L = b.crankLen, H = B.H;
+  ['R', 'L'].forEach((q, i) => {
+    const s = q === 'R' ? 1 : -1, ang = a + (q === 'R' ? 0 : Math.PI), zf = s * (SPEC.pedalZ - 6);
+    const ball2 = V(L * Math.cos(ang), L * Math.sin(ang) + 22, 0);
+    // 앵클링: 아래 사점에서는 발끝이 더 내려가고, 위에서는 뒤꿈치가 내려감
+    const pitch = -(9 - 5 * Math.sin(ang)) * D, cp = Math.cos(pitch), sp = Math.sin(pitch);
+    const rot = (x, y) => ball2.clone().add(V(x * cp - y * sp, x * sp + y * cp, 0)).setZ(zf);
+    const hp = hip.clone().setZ(s * B.hipW), sol = ik2(hp, rot(-B.ankleBack, B.ankleUp), B.thigh, B.shank, V(1, 0.15, s * 0.07)), an = sol.end;
+    place(R['thighA' + q], hp, sol.j); place(R['thighB' + q], hp, sol.j); place(R['shankA' + q], sol.j, an); place(R['shankB' + q], sol.j, an);
+    R['knee' + q].position.copy(sol.j); R['ankle' + q].position.copy(an); R['hip' + q].position.copy(hp);
+    place(R['shoe' + q], rot(-0.106 * H, 0.02 * H), rot(0.062 * H, 0.008 * H), 1.02, 0.86);
+    if (i === 0) SPEC.kneeNow = 180 - THREE.MathUtils.radToDeg(new THREE.Vector3().subVectors(hp, sol.j).angleTo(new THREE.Vector3().subVectors(sol.j, an)));
+    // 팔
+    const shp = sh.clone().setZ(s * B.shW), arm = ik2(shp, SPEC['hand' + s].clone(), B.upper, B.fore, V(-0.25, -1, s * 0.45));
+    place(R['upperA' + q], shp, arm.j); place(R['upperB' + q], shp, arm.j); place(R['fore' + q], arm.j, arm.end);
+    R['elbow' + q].position.copy(arm.j); R['shoulder' + q].position.copy(shp);
+    R['hand' + q].position.copy(arm.end); R['hand' + q].scale.set(1.25, 0.82, 1);
+  });
+}
+
+// ─────────── 카메라 ───────────
+const riderShown = () => st.rider && st.view !== 'drive';   // 구동계 보기에서는 라이더를 잠시 숨김
+let camAnim = null;
+function viewPose(v) {
+  const rs = riderShown(), c = V((g.R.x + g.F.x) / 2 + 20, (rs ? 620 : 470), 0);
+  const wb = g.F.x - g.R.x, k = (wb + 2 * g.Rf) / 1700 * (rs ? 1.12 : 1);
+  if (v === 'side') return { p: V(c.x, c.y, 3900 * k), t: c };
+  if (v === 'front') return { p: V(4300 * k, c.y + 60, 0), t: c };
+  if (v === 'top') return { p: V(c.x, 4600 * k, 120), t: V(c.x, 0, 0) };
+  if (v === 'drive') return { p: V(g.R.x * 0.45 + 260, 560, 1250), t: V(g.R.x * 0.42, 120, 40) };
+  return { p: V(c.x + 2450 * k, c.y + 1050 * k, 2900 * k), t: c };
+}
+function frameCamera(animate = true) {
+  const tgt = viewPose(st.view);
+  const off = -g.yg;   // world.y 보정
+  tgt.p.y += off; tgt.t.y += off;
+  if (!animate) { camera.position.copy(tgt.p); controls.target.copy(tgt.t); controls.update(); return; }
+  camAnim = { p0: camera.position.clone(), t0: controls.target.clone(), p1: tgt.p, t1: tgt.t, t: 0 };
+}
+
+// ─────────── 사이즈 추천 ───────────
+function fitFor(m, sz) {
+  const bb = makeBike(m, sz); const keep = { bar: st.bar, fender: st.fender };
+  tune(bb, m); Object.assign(st, keep);
+  const gg = solve(bb), Bd = bodyDims();
+  const hip = V(gg.Sx - 30, gg.topY + Bd.hipUp, 0);
+  // 손 위치 근사 (드롭: 후드, 그 외: 그립)
+  let hand;
+  if (bb.barType === 'drop') hand = V(gg.E.x + bb.barReach + 16, gg.E.y + 26, 0);
+  else hand = V(gg.E.x - (bb.barType === 'swept' ? bb.barSweep : bb.barSweep * 0.6) + 40, gg.E.y + (bb.barType === 'flat' ? 0 : bb.barRise) + 14, 0);
+  const arm = (Bd.upper + Bd.fore) * 0.93;
+  let lo = 8, hi = 88, phi = 45; const sh = p => hip.clone().add(V(Bd.torso * Math.cos(p * Math.PI / 180), Bd.torso * Math.sin(p * Math.PI / 180), 0));
+  if (sh(lo).distanceTo(hand) > arm) phi = lo; else if (sh(hi).distanceTo(hand) < arm) phi = hi;
+  else for (let i = 0; i < 30; i++) { phi = (lo + hi) / 2; if (sh(phi).distanceTo(hand) < arm) lo = phi; else hi = phi; }
+  const so = isNum(sz.standover) ? sz.standover : gg.m.standover;
+  const clearance = st.I * 10 - so;
+  const stct = bb.stMode === 'ct' ? bb.stVal : bb.stVal + bb.stExt;
+  const postEx = bb.saddleVal - stct;
+  return { phi, clearance, postEx, saddle: bb.saddleVal };
+}
+const TARGET = { road: 44, aero: 42, endurance: 47, gravel: 50, touring: 56, hardtail: 54 };
+// 예시 추천: 안장 높이에 맞는 스택, 키에 맞는 리치에 가장 가까운 사이즈. 스탠드오버 여유와 싯포스트 노출이 부족하면 감점
+const FITK = { road: [0.76, 0.215], aero: [0.75, 0.218], endurance: [0.78, 0.215], gravel: [0.78, 0.215], touring: [0.79, 0.215], hardtail: [0.76, 0.235] };
+function recommend() {
+  const m = MODELS[st.model], tgt = TARGET[m.category] || 50, [kS, kR] = FITK[m.category] || FITK.gravel, sad = st.I * 10 * 0.883, H = st.H * 10;
+  let best = -1, bs = 1e9; SPEC.fits = m.sizes.map(sz => fitFor(m, sz));
+  SPEC.fits.forEach((f, i) => {
+    const sz = m.sizes[i];
+    let sc = Math.abs(sz.stack - kS * sad) + (isNum(sz.reach) ? 0.8 * Math.abs(sz.reach - kR * H) : 0);
+    if (f.clearance < 20) sc += (20 - f.clearance) * 2;
+    if (f.postEx < 70) sc += (70 - f.postEx) * 1;
+    if (f.postEx > 300) sc += (f.postEx - 300) * 1;
+    if (sc < bs) { bs = sc; best = i; }
+  });
+  SPEC.rec = Math.max(0, best); SPEC.tgt = tgt;
+}
+
+// ─────────── UI ───────────
+const $ = s => document.querySelector(s);
+const fmt = v => isNum(v) ? (Math.round(v * 10) / 10).toString() : '–';
+function fillModels() {
+  const sel = $('#model'), groups = {};
+  MODELS.forEach((m, i) => { (groups[m.category] = groups[m.category] || []).push([m, i]); });
+  sel.innerHTML = Object.entries(groups).map(([c, arr]) => `<optgroup label="${CAT_KO[c] || c}">${arr.map(([m, i]) => `<option value="${i}">${mName(m)}</option>`).join('')}</optgroup>`).join('');
+  sel.value = st.model;
+  sel.onchange = () => { st.model = +sel.value; st.size = -1; st.bar = null; st.fender = null; st.crankStyle = null; st.brake = null; recommend(); st.size = SPEC.rec; rebuild(); };
+}
+function fillSizes() {
+  const m = MODELS[st.model];
+  $('#sizes').innerHTML = m.sizes.map((s, i) => `<button data-i="${i}" class="${i === st.size ? 'on' : ''}">${s.size}${i === SPEC.rec ? '<span class="star">★</span>' : ''}</button>`).join('');
+  $('#sizes').querySelectorAll('button').forEach(bt => bt.onclick = () => { st.size = +bt.dataset.i; rebuild(); });
+  const rs = m.sizes[SPEC.rec];
+  if (BRAND.id === 'cur') { $('#recNote').textContent = '지오메트리 앱에서 치수를 고친 뒤 다시 3D 보기를 누르면 바뀐 도면으로 열립니다.'; return; }
+  $('#recNote').innerHTML = rs ? `★ 키 ${st.H} cm · 인심 ${st.I} cm 기준 예시 추천은 <b>${rs.size}</b>입니다. 안장 높이와 키에 맞는 스택·리치, 스탠드오버 여유, 싯포스트 노출 길이로 계산했습니다.` : '';
+}
+function fillInfo() {
+  const m = MODELS[st.model], sz = m.sizes[st.size], f = SPEC.fits[st.size];
+  $('#cTitle').textContent = `${BRAND.short} ${mName(m)} · ${sz.size}`.trim();
+  const wheelName = { 406: '20"', 559: '26"', 584: '650b', 622: '700c' }[b.rearBSD] || b.rearBSD;
+  $('#cSub').textContent = `${wheelName} × ${b.rearTire} mm · 크랭크 ${b.crankLen} mm · 스템 ${b.stemLen} mm${st.rider ? ` · 라이더 ${st.H} cm, 인심 ${st.I} cm` : ''}`;
+  $('#mdesc').textContent = BRAND.id === 'cur' ? `지오메트리 앱의 지금 도면 · ${wheelName}` : `${CAT_KO[m.category] || m.category} · ${wheelName} · 공식 지오메트리 ${m.sizes.length}사이즈`;
+  const knee = SPEC.kneeBottom, cl = f.clearance;
+  $('#fit').innerHTML = [
+    ['안장 높이 (BB 중심)', `${f.saddle} mm`],
+    ['무릎 각도 (아래 사점)', `<span class="${knee >= 138 && knee <= 155 ? 'ok' : 'warn'}">${fmt(knee)}°</span>`],
+    ['상체 각도', `${fmt(SPEC.phi)}°`],
+    ['스탠드오버 여유', `<span class="${cl >= 20 ? 'ok' : 'warn'}">${fmt(cl)} mm</span>`],
+    ['싯포스트 노출', `${fmt(f.postEx)} mm`],
+  ].map(([k, v]) => `<span>${k}</span><span>${v}</span>`).join('');
+  const p = b.pub || {}, gm = g.m, cur = BRAND.id === 'cur';
+  $('#geo').innerHTML = [
+    ['스택', p.stack ?? gm.stack], ['리치', p.reach ?? gm.reach], ['헤드 각도', p.headAngle ?? gm.headAngle, '°'], ['시트 각도', p.seatAngle ?? gm.seatAngle, '°'], ['헤드튜브', p.htLen ?? gm.htLen],
+    ['시트튜브 (C-T)', p.stCT ?? p.stCC ?? gm.stCT], ['유효 탑튜브', p.ett ?? gm.ett], ['체인스테이', p.csLen ?? gm.csLen], ['BB 드롭', p.bbDrop ?? gm.bbDrop],
+    ['휠베이스', p.wb ?? gm.wb], ['포크 오프셋', p.rake ?? gm.rake], ['트레일', p.trail ?? gm.trail], ['스탠드오버', p.standover ?? gm.standover],
+  ].map(([k, v, u]) => `<tr><td>${k}</td><td>${fmt(v)}${isNum(v) ? (u || ' mm') : ''}</td></tr>`).join('');
+  $('#foot').innerHTML = `수치 출처: ${DATA.sourceNote || BRAND.name + ' 공식 지오메트리'}${m.source ? ` · <a href="${m.source}" target="_blank" rel="noopener">공식 페이지</a>` : ''}${cur && (b.forkType === 'susp' || /^(fullsus|dh)$/.test(b.style)) ? '<br>서스펜션 포크와 리어 서스펜션은 3D에서 리지드 형태로 표시됩니다.' : ''}<br>부품 구성(크랭크, 스템, 핸들바, 타이어)은 그림을 위한 예시입니다.`;
+}
+function fillColors() {
+  $('#swatch').innerHTML = COLORS.map(([c, n]) => `<button data-c="${c}" title="${n}" style="background:${c}" class="${c === st.color ? 'on' : ''}"></button>`).join('') + `<label title="직접 고르기">+<input type="color" id="cPick" value="${st.color}"></label>`;
+  $('#swatch').querySelectorAll('button').forEach(bt => bt.onclick = () => { st.color = bt.dataset.c; refreshMats(); });
+  $('#cPick').oninput = e => { st.color = e.target.value; refreshMats(); };
+  const n = COLORS.find(c => c[0] === st.color); $('#cname').textContent = n ? n[1] : st.color;
+}
+const ALLPAINT = [];
+function segUI(id, keyName, onSet) {
+  const el = $(id);
+  const paint = () => el.querySelectorAll('button').forEach(bt => bt.classList.toggle('on', onSet ? onSet.is(bt.dataset.k) : st[keyName] === bt.dataset.k));
+  el.querySelectorAll('button').forEach(bt => bt.onclick = () => { onSet ? onSet.set(bt.dataset.k) : (st[keyName] = bt.dataset.k); paint(); onSet && onSet.after ? onSet.after() : refreshMats(); });
+  paint(); ALLPAINT.push(paint); return paint;
+}
+let paintBar, paintParts = [];
+function refreshMats() {     // 색·재질만 바꿀 땐 다시 만듦 (가벼움)
+  buildBike(); fillColors(); fillInfo(); keepCam();
+}
+let savedCam = null;
+function keepCam() { if (savedCam) { camera.position.copy(savedCam.p); controls.target.copy(savedCam.t); controls.update(); } }
+function rebuild() {
+  savedCam = { p: camera.position.clone(), t: controls.target.clone() };
+  buildBike(); kneeAtBottom(); fillSizes(); fillInfo(); fillColors();
+  if (paintBar) paintBar(); paintParts.forEach(f => f()); $('#fender').checked = !!st.fender;
+  frameCamera(true);
+}
+function kneeAtBottom() {   // 아래 사점(오른발)에서 무릎 각도
+  const a0 = st.crank; poseCrank(-Math.PI / 2 - 0.25); SPEC.kneeBottom = SPEC.kneeNow; poseCrank(a0);
+}
+
+function initUI() {
+  fillModels();
+  if (BRANDS.cur) $('#brandSeg button[data-k=cur]').hidden = false;
+  segUI('#brandSeg', null, { is: k => st.brand === k, set: k => { if (k !== st.brand) setBrand(k); }, after: () => { fillModels(); recommend(); st.size = SPEC.rec; rebuild(); ALLPAINT.forEach(f => f()); $('#decal').checked = !!st.decal; } });
+  const rH = $('#rH'), rI = $('#rI');
+  rH.value = st.H; rI.value = st.I; $('#oH').textContent = st.H + ' cm'; $('#oI').textContent = st.I + ' cm';
+  let t = null;
+  const body = () => { st.H = +rH.value; st.I = +rI.value; $('#oH').textContent = st.H + ' cm'; $('#oI').textContent = st.I + ' cm'; clearTimeout(t); t = setTimeout(() => { recommend(); savedCam = { p: camera.position.clone(), t: controls.target.clone() }; buildBike(); kneeAtBottom(); fillSizes(); fillInfo(); keepCam(); }, 60); };
+  rH.oninput = () => { if (+rI.value > +rH.value * 0.53) rI.value = Math.round(rH.value * 0.53 * 2) / 2; body(); };
+  rI.oninput = body;
+  segUI('#finish', 'finish'); segUI('#comp', 'comp');
+  segUI('#tire', null, { is: k => k === st.tire || (k === 'brown' && st.saddle === 'brown') || (k === 'blacks' && st.saddle === 'black'), set: k => { if (k === 'black' || k === 'tan') st.tire = k; else st.saddle = k === 'brown' ? 'brown' : 'black'; } });
+  paintParts = [segUI('#crankSeg', 'crankStyle', { is: k => st.crankStyle === k, set: k => { st.crankStyle = k; }, after: refreshMats }), segUI('#brakeSeg', 'brake', { is: k => st.brake === k, set: k => { st.brake = k; }, after: refreshMats })];
+  paintBar = segUI('#barSeg', 'bar', { is: k => st.bar === k, set: k => { st.bar = k; }, after: () => { recommend(); rebuild(); } });
+  $('#fender').onchange = e => { st.fender = e.target.checked; refreshMats(); };
+  $('#decal').onchange = e => { st.decal = e.target.checked; refreshMats(); };
+  document.querySelectorAll('#views button').forEach(bt => bt.onclick = () => { st.view = bt.dataset.v; document.querySelectorAll('#views button').forEach(x => x.classList.toggle('on', x === bt)); if (parts.rider) parts.rider.visible = riderShown(); frameCamera(true); });
+  const tog = (id, k, fn) => { const el = $(id); el.classList.toggle('on', st[k]); el.onclick = () => { st[k] = !st[k]; el.classList.toggle('on', st[k]); fn && fn(); }; };
+  tog('#tPedal', 'pedal');
+  tog('#tRider', 'rider', () => { if (parts.rider) parts.rider.visible = riderShown(); fillInfo(); frameCamera(true); });
+  tog('#tGrid', 'grid', () => { grid.visible = st.grid; });
+  $('#tShot').onclick = () => {
+    if (!PT.on) composer.render();
+    const a = document.createElement('a'); const m = MODELS[st.model];
+    a.download = `${BRAND.id}-${mName(m).toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${String(m.sizes[st.size].size).toLowerCase().replace(/\s+/g, '-')}.png`;
+    a.href = renderer.domElement.toDataURL('image/png'); a.click();
+  };
+  $('#tFull').onclick = () => { try { document.fullscreenElement ? document.exitFullscreen() : stage.requestFullscreen(); } catch (e) {} };
+}
+
+function resize() {
+  const w = stage.clientWidth, h = stage.clientHeight;
+  renderer.setSize(w, h, false); renderer.domElement.style.width = w + 'px'; renderer.domElement.style.height = h + 'px';
+  composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+
+// ─────────── 시작 ───────────
+recommend(); st.size = SPEC.rec;
+initUI();
+resize();
+buildBike(); kneeAtBottom();
+fillSizes(); fillInfo(); fillColors(); $('#fender').checked = !!st.fender;
+document.getElementById('loading').remove();
+
+// ─────────── 고화질 스틸 (패스 트레이싱) ───────────
+const ptLab = document.getElementById('ptLab'), ptBtn = document.getElementById('tStill');
+const ptSay = t => { ptLab.hidden = !t; ptLab.textContent = t || ''; };
+function ptScene() {
+  // 인스턴스 메시(스포크, 니플, 체인)는 패스 트레이서가 읽지 못하므로 잠시 한 덩어리로 구워서 넘김
+  const ims = []; scene.traverse(o => { if (o.isInstancedMesh) ims.push(o); });
+  const baked = ims.map(im => {
+    const gs = [], m4 = new THREE.Matrix4();
+    for (let i = 0; i < im.count; i++) { im.getMatrixAt(i, m4); gs.push(im.geometry.clone().applyMatrix4(m4)); }
+    const me = new THREE.Mesh(mergeGeometries(gs), im.material); im.parent.add(me); im.visible = false; return [im, me];
+  });
+  grid.visible = floor.visible = false; floorPT.visible = true;
+  PT.tracer.setScene(scene, camera);
+  grid.visible = st.grid; floor.visible = true; floorPT.visible = false;
+  baked.forEach(([im, me]) => { me.parent.remove(me); me.geometry.dispose(); im.visible = true; });
+}
+async function ptStart() {
+  if (PT.busy) return; PT.busy = true; ptSay('고화질 렌더를 준비하는 중…');
+  try {
+    if (st.pedal) document.getElementById('tPedal').click();
+    if (!PT.mod) PT.mod = await import('three-gpu-pathtracer');
+    await new Promise(r => setTimeout(r, 30));
+    if (!PT.tracer) {
+      const t = PT.tracer = new PT.mod.WebGLPathTracer(renderer);
+      t.bounces = 5; t.filterGlossyFactor = 0.4; t.tiles.set(2, 2); t.dynamicLowRes = true; t.lowResScale = 0.35; t.minSamples = 1; t.renderDelay = 0; t.fadeDuration = 0;
+    }
+    ptScene(); PT.on = true; ptBtn.classList.add('on');
+  } catch (e) { console.warn(e); ptSay('이 기기에서는 고화질 렌더를 쓸 수 없습니다'); setTimeout(() => { if (!PT.on) ptSay(''); }, 2600); }
+  PT.busy = false;
+}
+function ptStop() { PT.on = false; ptBtn.classList.remove('on'); ptSay(''); }
+ptBtn.onclick = () => PT.on ? ptStop() : ptStart();
+controls.addEventListener('change', () => { if (PT.on) PT.tracer.updateCamera(); });
+document.getElementById('tPedal').addEventListener('click', () => { if (PT.on && st.pedal) ptStop(); });
+
+const clock = new THREE.Clock();
+let fAcc = 0, fN = 0, qLevel = 0;
+function loop() {
+  const raw = clock.getDelta(), dt = Math.min(raw, 0.05);
+  if (camAnim) {
+    camAnim.t = Math.min(1, camAnim.t + dt * 1.8); const e = 1 - Math.pow(1 - camAnim.t, 3);
+    camera.position.lerpVectors(camAnim.p0, camAnim.p1, e); controls.target.lerpVectors(camAnim.t0, camAnim.t1, e);
+    if (camAnim.t >= 1) camAnim = null;
+  }
+  if (st.pedal) {
+    const w = 6.3;                     // 약 60 rpm
+    st.crank -= w * dt; poseCrank(st.crank);
+    const ratio = b.ring / b.cog;
+    parts.rearW.rotation.z -= w * ratio * dt;
+    parts.frontW.rotation.z -= w * ratio * dt * (g.Rr / g.Rf);
+    parts.cassette.rotation.z -= w * ratio * dt;
+    poseChain((parts.chain.phase + w * dt * b.ring / (2 * Math.PI)) % 2);
+  }
+  controls.update();
+  if (PT.on) {
+    const t = PT.tracer;
+    if (t.samples < PT.max) { t.renderSample(); ptSay(`고화질 렌더 ${Math.min(PT.max, Math.floor(t.samples))} / ${PT.max}`); } else ptSay('고화질 렌더 완료');
+  } else {
+    composer.render();
+    // 느린 기기에서는 해상도 → 앰비언트 오클루전 순으로 낮춤
+    fAcc += raw; fN++;
+    if (fN >= 50) { const avg = fAcc / fN; fAcc = fN = 0; if (avg > 0.05 && qLevel < 2 && !window.__noAdapt) { qLevel++; if (qLevel === 1) { renderer.setPixelRatio(1); resize(); } else gtao.enabled = false; } }
+  }
+  requestAnimationFrame(loop);
+}
+loop();
+window.__bike = { st, PT, gtao, composer, camera, controls, world, scene, renderer, key, get g() { return g; }, get b() { return b; }, SPEC, frameCamera, rebuild };
+
+</script>
+</body>
+</html>
