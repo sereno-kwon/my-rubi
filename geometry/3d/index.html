@@ -1659,7 +1659,7 @@ function prepRig(gl) {
   const g0 = sk.geometry, bones = sk.skeleton.bones, J = {}; bones.forEach(bo => J[bo.name] = new THREE.Vector3().setFromMatrixPosition(bo.matrixWorld));
   const cls = bones.map(bo => /upperarm|lowerarm|hand|index|middle|ring|pinky|thumb/.test(bo.name) ? 1 : 0), fin = bones.map(bo => /(index|middle|ring|pinky)_0[23]|thumb_03/.test(bo.name) ? 1 : 0), hdI = bones.findIndex(bo => bo.name === 'head'), ftB = bones.map(bo => /^(foot|ball)_/.test(bo.name) ? 1 : 0);
   const pa = g0.attributes.position, na = g0.attributes.normal, ua = g0.attributes.uv, ia = g0.attributes.skinIndex, wa = g0.attributes.skinWeight, n0 = pa.count;
-  const P = [], N = [], U = [], SI = [], SW = [], FY = [], FA = [], FW = [], FF = [], FT = [], FC = [], v = new THREE.Vector3();
+  const P = [], N = [], U = [], SI = [], SW = [], FY = [], FA = [], FW = [], FF = [], FT = [], FC = [], FH = [], v = new THREE.Vector3();
   const armT = p => {
     const l = p.x >= 0 ? '_l' : '_r', S = J['upperarm' + l], E = J['lowerarm' + l], W = J['hand' + l], se = E.clone().sub(S), ew = W.clone().sub(E);
     const t1 = p.clone().sub(S).dot(se) / se.lengthSq(); return t1 <= 1 ? t1 : 1 + Math.max(0, p.clone().sub(E).dot(ew) / ew.lengthSq());
@@ -1670,13 +1670,17 @@ function prepRig(gl) {
     let aw = 0, fw = 0, hw = 0, tw = 0;
     for (let c = 0; c < 4; c++) { const bi = ia.getComponent(i, c), w = wa.getComponent(i, c); SI.push(bi); SW.push(w); aw += cls[bi] * w; fw += fin[bi] * w; tw += ftB[bi] * w; if (bi === hdI) hw += w; }
     if (hw > 0.9) { if (!lm.nose || v.z > lm.nose.z) lm.nose = v.clone(); if (!lm.ear || v.x > lm.ear.x) lm.ear = v.clone(); }
+    { // 가슴 볼륨 줄임: 가슴 앞면(높이 1.24 m 부근)을 등 쪽으로 최대 30 mm 밀어 넣음. 팔 쪽으로 갈수록, 옆구리로 갈수록 0
+      const ss = (e0, e1, x) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
+      const dz = 0.03 * Math.exp(-Math.pow((v.y - 1.24) / 0.09, 2)) * ss(0.03, 0.11, v.z) * (1 - ss(0.11, 0.185, Math.abs(v.x))) * (1 - Math.min(1, aw * 2));
+      v.z -= dz; P[P.length - 1] = v.z; FH.push(dz); }
     FY.push(v.y); FA.push(armT(v)); FW.push(aw); FF.push(fw); FT.push(tw); FC.push(v.y + 0.4 * v.z); if (hw > 0.9) hb.expandByPoint(v);
   }
   // 한 값(f)의 등고선(t)을 따라 삼각형을 자름. 새 꼭짓점은 위치·법선·가중치를 보간
   let tris = []; { const ix = g0.index; for (let i = 0; i < ix.count; i += 3) tris.push([ix.getX(i), ix.getX(i + 1), ix.getX(i + 2)]); }
   const mix = (a, bq, t) => {
     const id = FY.length, L = (A, n) => { for (let c = 0; c < n; c++) A.push(A[a * n + c] * (1 - t) + A[bq * n + c] * t); };
-    L(P, 3); L(N, 3); L(U, 2); [FY, FA, FW, FF, FT, FC].forEach(A => A.push(A[a] * (1 - t) + A[bq] * t));
+    L(P, 3); L(N, 3); L(U, 2); [FY, FA, FW, FF, FT, FC, FH].forEach(A => A.push(A[a] * (1 - t) + A[bq] * t));
     const m = new Map(); for (let c = 0; c < 4; c++) { m.set(SI[a * 4 + c], (m.get(SI[a * 4 + c]) || 0) + SW[a * 4 + c] * (1 - t)); m.set(SI[bq * 4 + c], (m.get(SI[bq * 4 + c]) || 0) + SW[bq * 4 + c] * t); }
     const top = [...m.entries()].sort((x, y) => y[1] - x[1]).slice(0, 4), sum = top.reduce((q, e) => q + e[1], 0) || 1;
     for (let c = 0; c < 4; c++) { SI.push(top[c] ? top[c][0] : 0); SW.push(top[c] ? top[c][1] / sum : 0); }
@@ -1709,6 +1713,7 @@ function prepRig(gl) {
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
   geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(SI, 4)); geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(SW, 4));
   let idx = [], o = 0; grp.forEach((gq, i) => { geo.addGroup(o, gq.length, i); o += gq.length; idx = idx.concat(gq); }); geo.setIndex(idx);
+  { const nOld = geo.attributes.normal.array.slice(); geo.computeVertexNormals(); const nn = geo.attributes.normal.array; for (let i = 0; i < FH.length; i++) if (FH[i] < 0.0015) { nn[i * 3] = nOld[i * 3]; nn[i * 3 + 1] = nOld[i * 3 + 1]; nn[i * 3 + 2] = nOld[i * 3 + 2]; } }
   const dep = (hb.max.z - hb.min.z) / 2, hr = dep * 0.93, hc = new THREE.Vector3(0, hb.max.y - hr * 1.02, hb.min.z + hr * 0.96);
   RIG.scene = gl.scene; RIG.geo = geo; RIG.height = new THREE.Box3().setFromBufferAttribute(geo.attributes.position).max.y;
   RIG.headR = hr; RIG.headLocal = bones[hdI].worldToLocal(hc.clone()); RIG.noseLocal = bones[hdI].worldToLocal(lm.nose.clone()); RIG.earLocal = bones[hdI].worldToLocal(lm.ear.clone());
