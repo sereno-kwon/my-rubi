@@ -147,6 +147,13 @@ table.geo td:last-child { text-align: right; font-weight: 600; font-variant-nume
     <h3>부품</h3>
     <div class="sub" style="margin-top:0">핸들바</div>
     <div class="seg" id="barSeg"><button data-k="drop">드롭</button><button data-k="flat">플랫</button><button data-k="riser">라이저</button><button data-k="swept">스웹트</button></div>
+    <div class="sub">휠셋</div>
+    <select id="wheelSel">
+      <option value="auto">기본 (모델 기본 휠)</option>
+      <optgroup label="Partington"><option value="pt-3944">R-Series MKII R39/44</option><option value="pt-31">R-Series MKII R31/31</option></optgroup>
+      <optgroup label="Scope"><option value="sc-2">Artech 2 (22 mm)</option><option value="sc-4">Artech 4 (45 mm)</option><option value="sc-6">Artech 6 (65 mm)</option></optgroup>
+    </select>
+    <p class="note" id="wheelNote"></p>
     <div class="sub">안장</div>
     <div class="seg" id="saddleSeg"><button data-k="classic">클래식 가죽</button><button data-k="modern">모던</button></div>
     <div class="sub">크랭크</div>
@@ -415,7 +422,7 @@ const st = {
   brand: 'crust', model: 0, size: -1,
   H: 178, I: 84, rider: true, pedal: false, grid: false,
   color: COLORS[0][0], finish: 'gloss', comp: 'silver', tire: 'black', saddle: 'brown',
-  jersey: '#d2cabb', bottle: true,
+  jersey: '#d2cabb', bottle: true, wheel: 'auto',
   bar: null, fender: null, crankStyle: null, brake: null, decal: true, view: 'angled', crank: -0.35,
 };
 setBrand(BRANDS.cur && new URLSearchParams(location.search).has('cur') ? 'cur' : 'crust');
@@ -513,6 +520,8 @@ function makeMats() {
   M.steel = new THREE.MeshStandardMaterial({ color: '#cfcfcf', metalness: 1, roughness: 0.2 });
   M.brass = new THREE.MeshStandardMaterial({ color: '#b48f55', metalness: 1, roughness: 0.34, side: THREE.DoubleSide });
   M.carbonRim = new THREE.MeshPhysicalMaterial({ color: '#141415', roughness: 0.34, metalness: 0, clearcoat: 0.7, clearcoatRoughness: 0.25 });
+  M.scaleRim = new THREE.MeshPhysicalMaterial({ color: '#141415', roughness: 0.36, metalness: 0, clearcoat: 0.6, clearcoatRoughness: 0.3, normalMap: scaleTex(), normalScale: new THREE.Vector2(0.7, 0.7) });   // 비늘 무늬 림
+  M.carbonSpoke = new THREE.MeshStandardMaterial({ color: '#161617', roughness: 0.42, metalness: 0.15 });
   M.ano = new THREE.MeshStandardMaterial({ color: '#1a1a1c', metalness: 0.75, roughness: 0.42 });   // 블랙 아노다이징
   M.dark = new THREE.MeshStandardMaterial({ color: '#1b1b1b', metalness: 0.1, roughness: 0.72 });
   M.black = new THREE.MeshStandardMaterial({ color: '#141414', metalness: 0.1, roughness: 0.7 });
@@ -558,6 +567,8 @@ function normalTex(id, w, h, draw, repeat, strength = 2) {
   const t = texCache[id]; if (repeat) t.repeat.set(repeat[0], repeat[1]); return t;
 }
 const noise = (g, w, h, n, r0, r1) => { g.fillStyle = '#808080'; g.fillRect(0, 0, w, h); for (let i = 0; i < n; i++) { const v = Math.random() * 255 | 0; g.fillStyle = `rgb(${v},${v},${v})`; const r = r0 + Math.random() * (r1 - r0); g.beginPath(); g.arc(Math.random() * w, Math.random() * h, r, 0, 7); g.fill(); } };
+// 림 옆면 비늘 무늬 (겹쳐진 반원 돌기)
+function scaleTex() { return normalTex('scales', 128, 128, (g, w, h) => { g.fillStyle = '#000'; g.fillRect(0, 0, w, h); for (let row = -1; row < 6; row++) for (let col = -1; col < 5; col++) { const x = col * 32 + (row % 2 ? 16 : 0), y = row * 26, gr = g.createRadialGradient(x, y - 8, 2, x, y, 24); gr.addColorStop(0, '#fff'); gr.addColorStop(0.85, '#999'); gr.addColorStop(1, '#000'); g.fillStyle = gr; g.beginPath(); g.arc(x, y, 24, 0, 7); g.fill(); } }, [90, 3], 1.6); }
 function flakeTex() { return normalTex('flake', 256, 256, (g, w, h) => noise(g, w, h, 9000, 0.6, 1.4), [5, 22], 1.6); }   // 메탈릭 도장 입자
 function grainTex() { return normalTex('grain', 256, 256, (g, w, h) => noise(g, w, h, 2600, 1.5, 4), [9, 6], 1.2); }   // 가죽 결
 // 타이어: 토러스 UV (u = 바퀴 둘레, v = 단면 둘레, v=0 바깥 트레드, 0.25·0.75 옆면)
@@ -887,46 +898,62 @@ function buildFork() {
   });
 }
 
+// 휠셋 부품 슬롯. 브랜드 휠은 공개 스펙(림 높이 · 바깥 폭 · 스포크 수 · 스포크 배열)으로 그린 것이고, 공식 형상 · 로고는 아님
+//  fd/rd = 앞/뒤 림 높이, width = 림 바깥 폭, fs/rs = 앞/뒤 스포크 수, lace: r2r = 림에서 림으로 허브를 감아 도는 카본 스포크, 2to1 = 한쪽 래디얼 + 반대쪽 2배수 크로스
+const WHEELSETS = {
+  'pt-3944': { brand: 'Partington', name: 'R-Series MKII R39/44', fd: 39, rd: 44, width: 26.5, fs: 20, rs: 20, lace: 'r2r', blade: 4.6 },
+  'pt-31': { brand: 'Partington', name: 'R-Series MKII R31/31', fd: 31, rd: 31, width: 26.5, fs: 20, rs: 20, lace: 'r2r', blade: 4.6 },
+  'sc-2': { brand: 'Scope', name: 'Artech 2', fd: 22, rd: 22, width: 31, fs: 18, rs: 24, lace: '2to1', blade: 3.2, scales: true },
+  'sc-4': { brand: 'Scope', name: 'Artech 4', fd: 45, rd: 45, width: 31, fs: 18, rs: 24, lace: '2to1', blade: 3.2, scales: true },
+  'sc-6': { brand: 'Scope', name: 'Artech 6', fd: 65, rd: 65, width: 31, fs: 18, rs: 24, lace: '2to1', blade: 3.2, scales: true },
+};
 function wheel(center, bsd, tire, hubHalf, isRear) {
   const w = new THREE.Group(); w.position.copy(P3(center)); addTo(w);
-  const Rmid = bsd / 2 + tire / 2;
+  const ws = WHEELSETS[st.wheel] || null, Rmid = bsd / 2 + tire / 2;
   // 타이어
-  const tg = new THREE.TorusGeometry(Rmid, tire / 2, 28, 180);
-  mesh(tg, M.rubber, w);
-  // 림 (단면 회전체)
-  const rw = tire >= 55 ? 34 : tire >= 40 ? 28 : 23, d = b.rimDepth, r1 = bsd / 2 + 2, r0 = bsd / 2 - d;
-  lathe([[r0, -rw * 0.32], [r0 + 4, -rw / 2], [r1, -rw / 2], [r1 + 1.5, -rw / 2 + 2], [r1 - 3, -rw / 2 + 3], [r1 - 3, rw / 2 - 3], [r1 + 1.5, rw / 2 - 2], [r1, rw / 2], [r0 + 4, rw / 2], [r0, rw * 0.32], [r0, -rw * 0.32]], SPEC.carbon ? M.carbonRim : M.alu, w, 128);
+  mesh(new THREE.TorusGeometry(Rmid, tire / 2, 28, 180), M.rubber, w);
+  // 림 (단면 회전체). 높은 카본 림은 안쪽이 둥근 U자 단면
+  const rw = ws ? ws.width : tire >= 55 ? 34 : tire >= 40 ? 28 : 23, d = ws ? (isRear ? ws.rd : ws.fd) : b.rimDepth, r1 = bsd / 2 + 2, r0 = bsd / 2 - d, h = rw / 2;
+  const carbonRim = !!ws || SPEC.carbon, rimMat = ws && ws.scales ? M.scaleRim : carbonRim ? M.carbonRim : M.alu;
+  const bead = [[r1, -h * 0.96], [r1 + 1.5, -h + 2], [r1 - 3, -h + 3], [r1 - 3, h - 3], [r1 + 1.5, h - 2], [r1, h * 0.96]];
+  lathe(d >= 30 ? [[r0, -rw * 0.14], [r0 + d * 0.14, -rw * 0.36], [r0 + d * 0.5, -h], ...bead, [r0 + d * 0.5, h], [r0 + d * 0.14, rw * 0.36], [r0, rw * 0.14], [r0, -rw * 0.14]]
+    : [[r0, -rw * 0.32], [r0 + 4, -h], ...bead, [r0 + 4, h], [r0, rw * 0.32], [r0, -rw * 0.32]], rimMat, w, 128);
   // 허브
-  const fl = isRear ? [-36, 20] : [-34, 34];
-  lathe([[8, -hubHalf], [14, -hubHalf + 2], [14, fl[0] - 6], [28, fl[0] - 2], [28, fl[0] + 2], [17, fl[0] + 6], [15, 0], [17, fl[1] - 6], [28, fl[1] - 2], [28, fl[1] + 2], [16, fl[1] + 5], [16, hubHalf - 2], [8, hubHalf]], M.alu2, w, 48);
-  // 스포크 (3크로스 비슷하게)
-  const N = b.spokes, sp = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 6), M.steel, N);
-  sp.castShadow = true;
-  const rimR = r0 + 3, hubR = 26, mtx = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
-  for (let i = 0; i < N; i++) {
-    const side = i % 2 ? 1 : -1, k = Math.floor(i / 2), lead = (k % 2) ? 1 : -1;
-    const aH = (k / (N / 2)) * Math.PI * 2 + (side > 0 ? Math.PI / N : 0);
-    const aR = aH + lead * (3 * Math.PI * 2 / (N / 2)) * 0.5;
-    const ph = V(hubR * Math.cos(aH), hubR * Math.sin(aH), side > 0 ? fl[1] : fl[0]);
-    const pr = V(rimR * Math.cos(aR), rimR * Math.sin(aR), side * 3);
+  const fl = isRear ? [-36, 20] : [-34, 34], hubR = ws ? 20 : 26, hf = ws ? 21 : 28;
+  lathe([[8, -hubHalf], [ws ? 12 : 14, -hubHalf + 2], [ws ? 12 : 14, fl[0] - 6], [hf, fl[0] - 2], [hf, fl[0] + 2], [ws ? 14 : 17, fl[0] + 6], [ws ? 12 : 15, 0], [ws ? 14 : 17, fl[1] - 6], [hf, fl[1] - 2], [hf, fl[1] + 2], [ws ? 13 : 16, fl[1] + 5], [ws ? 13 : 16, hubHalf - 2], [8, hubHalf]], ws ? M.carbonRim : M.alu2, w, 48);
+  // 스포크: [허브 쪽 점, 림 쪽 점] 목록
+  const N = ws ? (isRear ? ws.rs : ws.fs) : b.spokes, rimR = r0 + 3, TAU = Math.PI * 2, list = [];
+  const hp = (a, side) => V(hubR * Math.cos(a), hubR * Math.sin(a), side > 0 ? fl[1] : fl[0]), rp = (a, side) => V(rimR * Math.cos(a), rimR * Math.sin(a), side * 3);
+  if (ws && ws.lace === 'r2r') {
+    // 한 가닥이 림에서 출발해 허브를 스치듯 감고 반대편 림으로 감: 허브의 같은 점에서 양쪽으로 뻗는 두 다리로 그림
+    for (let pI = 0; pI < N / 2; pI++) { const side = pI % 2 ? 1 : -1, a = pI / (N / 2) * TAU; [-1, 1].forEach(ld => list.push([hp(a, side), rp(a + ld * 1.42, side)])); }
+  } else if (ws && ws.lace === '2to1') {
+    // 앞: 로터 반대쪽 래디얼 + 로터 쪽 2크로스 / 뒤: 논드라이브 1크로스 + 드라이브 2크로스 (스포크 수 1:2)
+    const nA = N / 3, nB = N - nA, sideA = isRear ? -1 : 1;
+    for (let i2 = 0; i2 < nA; i2++) { const a = i2 / nA * TAU; list.push([hp(a, sideA), rp(a + (isRear ? (i2 % 2 ? 1 : -1) * TAU / nA * 0.5 : 0), sideA)]); }
+    for (let j2 = 0; j2 < nB; j2++) { const ld = j2 % 2 ? 1 : -1, a = (Math.floor(j2 / 2) + 0.5) / (nB / 2) * TAU + ld * 0.14; list.push([hp(a, -sideA), rp(a + ld * TAU / nB * 2.2, -sideA)]); }
+  } else {
+    for (let i2 = 0; i2 < N; i2++) {      // 3크로스 비슷하게
+      const side = i2 % 2 ? 1 : -1, kq = Math.floor(i2 / 2), ld = (kq % 2) ? 1 : -1, a = (kq / (N / 2)) * TAU + (side > 0 ? Math.PI / N : 0);
+      list.push([hp(a, side), rp(a + ld * (3 * TAU / (N / 2)) * 0.5, side)]);
+    }
+  }
+  const sp = new THREE.InstancedMesh(ws ? new THREE.BoxGeometry(ws.blade, 1, 1.1) : new THREE.CylinderGeometry(1, 1, 1, 6), ws ? M.carbonSpoke : M.steel, list.length);
+  const np = ws ? null : new THREE.InstancedMesh(new THREE.CylinderGeometry(2.1, 2.1, 11, 6), SPEC.carbon ? M.ano : M.brass, list.length);
+  const mtx = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
+  list.forEach(([ph, pr], i2) => {
     const dv = new THREE.Vector3().subVectors(pr, ph), L = dv.length();
-    q.setFromUnitVectors(UPY, dv.clone().normalize()); sc.set(1, L, 1);
-    mtx.compose(ph.clone().addScaledVector(dv, 0.5), q, sc); sp.setMatrixAt(i, mtx);
-  }
-  w.add(sp);
-  // 니플 · 밸브
-  const np = new THREE.InstancedMesh(new THREE.CylinderGeometry(2.1, 2.1, 11, 6), SPEC.carbon ? M.ano : M.brass, N); np.castShadow = true;
-  for (let i = 0; i < N; i++) {
-    const side = i % 2 ? 1 : -1, k = Math.floor(i / 2), lead = (k % 2) ? 1 : -1, aH = (k / (N / 2)) * Math.PI * 2 + (side > 0 ? Math.PI / N : 0), aR = aH + lead * (3 * Math.PI * 2 / (N / 2)) * 0.5;
-    const pr = V(rimR * Math.cos(aR), rimR * Math.sin(aR), side * 3); q.setFromUnitVectors(UPY, pr.clone().setZ(0).normalize()); sc.set(1, 1, 1);
-    mtx.compose(pr.addScaledVector(pr.clone().setZ(0).normalize(), -4), q, sc); np.setMatrixAt(i, mtx);
-  }
-  w.add(np);
-  { const av = Math.PI / N * 0.5 + 0.9; cyl(V((r0 + 2) * Math.cos(av), (r0 + 2) * Math.sin(av), 0), V((r0 - 34) * Math.cos(av), (r0 - 34) * Math.sin(av), 0), 3, 2.6, M.brass, w, 10); }
+    q.setFromUnitVectors(UPY, dv.clone().normalize()); sc.set(1, L, 1); mtx.compose(ph.clone().addScaledVector(dv, 0.5), q, sc); sp.setMatrixAt(i2, mtx);
+    if (np) { const rd2 = pr.clone().setZ(0).normalize(); q.setFromUnitVectors(UPY, rd2); sc.set(1, 1, 1); mtx.compose(pr.clone().addScaledVector(rd2, -4), q, sc); np.setMatrixAt(i2, mtx); }
+  });
+  sp.castShadow = true; w.add(sp); if (np) { np.castShadow = true; w.add(np); }
+  // 밸브
+  { const av = Math.PI / N * 0.5 + 0.9; cyl(V((r0 + 2) * Math.cos(av), (r0 + 2) * Math.sin(av), 0), V((r0 - 34) * Math.cos(av), (r0 - 34) * Math.sin(av), 0), 3, 2.6, carbonRim ? M.black : M.brass, w, 10); }
   // 액슬 끝
   zcyl(V(0, 0, 0), 7, hubHalf * 2 + 14, M.alu2, w, 16);
   return w;
 }
+
 
 // 림 브레이크 (캔틸레버): 포크 블레이드·시트스테이의 피벗 보스에 암을 달고, 스트래들 케이블을 요크로 모아 올림
 //  c = 바퀴 축, dIn = 축에서 마운트 쪽으로 향하는 단위벡터, off = 암이 놓이는 쪽(앞바퀴는 앞, 뒷바퀴는 뒤), curves = 좌우 블레이드/스테이 곡선
@@ -1505,7 +1532,8 @@ function fillInfo() {
   const m = MODELS[st.model], sz = m.sizes[st.size], f = SPEC.fits[st.size];
   $('#cTitle').textContent = `${BRAND.short} ${mName(m)} · ${sz.size}`.trim();
   const wheelName = { 406: '20"', 559: '26"', 584: '650b', 622: '700c' }[b.rearBSD] || b.rearBSD;
-  $('#cSub').textContent = `${wheelName} × ${b.rearTire} mm · 크랭크 ${b.crankLen} mm · 스템 ${b.stemLen} mm${st.rider ? ` · 라이더 ${st.H} cm, 인심 ${st.I} cm` : ''}`;
+  { const wsq = WHEELSETS[st.wheel], off = wsq && (b.rearBSD !== 622 || !SPEC.disc); $('#wheelNote').textContent = !wsq ? '' : `${wsq.brand} ${wsq.name}: 림 높이 앞 ${wsq.fd} · 뒤 ${wsq.rd} mm, 바깥 폭 ${wsq.width} mm, 스포크 앞 ${wsq.fs} · 뒤 ${wsq.rs}개 (카본). 공개 스펙으로 그린 형상입니다.${off ? ' 실제 제품은 700c 디스크 전용이라, 지금 자전거에는 림 크기만 맞춰 그렸습니다.' : ''}`; }
+  $('#cSub').textContent = `${wheelName} × ${b.rearTire} mm · 크랭크 ${b.crankLen} mm · 스템 ${b.stemLen} mm${WHEELSETS[st.wheel] ? ` · 휠 ${WHEELSETS[st.wheel].brand} ${WHEELSETS[st.wheel].name}` : ''}${st.rider ? ` · 라이더 ${st.H} cm, 인심 ${st.I} cm` : ''}`;
   $('#mdesc').textContent = BRAND.id === 'cur' ? `지오메트리 앱의 지금 도면 · ${wheelName}` : `${CAT_KO[m.category] || m.category} · ${wheelName} · 공식 지오메트리 ${m.sizes.length}사이즈`;
   const knee = SPEC.kneeBottom, cl = f.clearance;
   $('#fit').innerHTML = [
@@ -1565,6 +1593,7 @@ function initUI() {
   segUI('#finish', 'finish'); segUI('#comp', 'comp');
   segUI('#tire', null, { is: k => k === st.tire || (k === 'brown' && st.saddle === 'brown') || (k === 'blacks' && st.saddle === 'black'), set: k => { if (k === 'black' || k === 'tan') st.tire = k; else st.saddle = k === 'brown' ? 'brown' : 'black'; } });
   segUI('#saddleSeg', 'saddleType');
+  $('#wheelSel').value = st.wheel; $('#wheelSel').onchange = e => { st.wheel = e.target.value; refreshMats(); };
   paintParts = [segUI('#crankSeg', 'crankStyle', { is: k => st.crankStyle === k, set: k => { st.crankStyle = k; }, after: refreshMats }), segUI('#brakeSeg', 'brake', { is: k => st.brake === k, set: k => { st.brake = k; }, after: refreshMats })];
   paintBar = segUI('#barSeg', 'bar', { is: k => st.bar === k, set: k => { st.bar = k; }, after: () => { recommend(); rebuild(); } });
   $('#fender').onchange = e => { st.fender = e.target.checked; refreshMats(); };
