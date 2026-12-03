@@ -1406,6 +1406,8 @@ function open3d() {
   clearTimeout(saveT); lsSet(LS_CUR, bike);
   window.open('/geometry/3d/?cur=1', '_blank');
 }
+// 3D 메뉴의 브랜드 바로가기: 지금 도면과 상관없이 해당 브랜드 모델로 3D 뷰어를 새 탭에 엶
+function open3dBrand(id) { window.open('/geometry/3d/?brand=' + encodeURIComponent(id), '_blank'); }
 
 // ─────────── 메뉴·툴바 ───────────
 const ROW1 = [
@@ -1458,6 +1460,13 @@ function buildMenus() {
       b.onclick = () => { closeMenus(); it.f(); }; m.appendChild(b);
     });
   };
+  M('#m3d', [
+    { t: '지금 도면을 3D로 보기 (새 탭)', f: () => open3d() },
+    '-',
+    { t: '크러스트 3D 바이크 뷰', f: () => open3dBrand('crust') },
+    { t: '팔리 사이클 3D 바이크 뷰', f: () => open3dBrand('parlee') },
+    { t: '몰튼 SST 와이드 3D 바이크 뷰', f: () => open3dBrand('moulton') },
+  ]);
   M('#mFile', [
     { t: '새로 만들기', k: 'Ctrl+N', f: () => newBike() },
     ...TEMPLATES.map(t => ({ t: '템플릿: ' + t.name, f: () => newBike(t.id) })),
@@ -1476,7 +1485,6 @@ function buildMenus() {
     { t: '치수 보이기', k: 'D', on: () => view.dimsOn, f: () => { view.dimsOn = !view.dimsOn; saveView(); render(); tbState(); } },
     { t: '치수 설정…', f: () => openDlg('dims') },
     { t: '지오메트리 표…', k: 'T', f: () => openDlg('table') },
-    { t: '3D 보기… (새 탭)', f: () => open3d() },
     '-',
     { t: '컬러', on: () => view.mode === 'color', f: () => { view.mode = 'color'; saveView(); render(); tbState(); } },
     { t: '외곽선', on: () => view.mode === 'line', f: () => { view.mode = 'line'; saveView(); render(); tbState(); } },

@@ -429,7 +429,8 @@ const st = {
   jersey: '#d2cabb', bottle: true, wheel: 'auto',
   bar: null, fender: null, crankStyle: null, brake: null, decal: true, view: 'angled', crank: -0.35,
 };
-setBrand(BRANDS.cur && new URLSearchParams(location.search).has('cur') ? 'cur' : 'crust');
+const QS = new URLSearchParams(location.search), QB = QS.get('brand');
+setBrand(BRANDS.cur && QS.has('cur') ? 'cur' : (QB && BRANDS[QB] && QB !== 'cur' ? QB : 'crust'));
 
 // ─────────── 렌더러 · 씬 ───────────
 const stage = document.getElementById('stage');

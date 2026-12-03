@@ -11,8 +11,9 @@
 </head>
 <body>
 
-<!-- 메뉴바: 파일 · 보기 · 브랜드 · 도움말. 브랜드는 제조사 지오메트리 (geometry/brands/*.json) -->
+<!-- 메뉴바: 3D · 파일 · 보기 · 브랜드 · 도움말. 3D는 3D 바이크 뷰(/geometry/3d/) 바로가기, 브랜드는 제조사 지오메트리 (geometry/brands/*.json) -->
 <nav class="mbar" id="mbar">
+  <div class="mi" data-m="3d"><button>3D</button><div class="menu" id="m3d"></div></div>
   <div class="mi" data-m="file"><button>파일</button><div class="menu" id="mFile"></div></div>
   <div class="mi" data-m="view"><button>보기</button><div class="menu" id="mView"></div></div>
   <div class="mi" data-m="brand"><button>브랜드</button><div class="menu brandm" id="mBrand"></div></div>
@@ -38,6 +39,6 @@
 
 <script src="/config.js?v=20261109a"></script>
 <script src="/lib.js?v=20261029h"></script>
-<script src="/geometry/geometry.js?v=20261203a"></script>
+<script src="/geometry/geometry.js?v=20261204a"></script>
 </body>
 </html>
