@@ -1580,14 +1580,14 @@ function poseRider(a) {
 
 
 
-// 로드 헬멧: 뒤가 조금 긴 셸(이마는 높고 옆 · 뒤는 내려오는 테두리) + 앞뒤로 긴 통풍구 + 안쪽 라이너 + 뒤 다이얼. 특정 제품 형상은 아님
+// 로드 헬멧: 뒤가 조금 긴 셸(이마는 높고 옆 · 뒤는 내려오는 테두리) + 앞뒤로 긴 통풍구 + 안쪽 라이너. 특정 제품 형상은 아님
 let helmetInMat = null;
 function helmetRoad(hr, parent, px, py, rz) {
   const hl = new THREE.Group(); hl.position.set(px, py, 0); hl.rotation.z = rz; parent.add(hl);
   const A = ca => (ca >= 0 ? 1.2 : 1.36) * hr, B = 1.05 * hr, C = 0.93 * hr;
   const NA = 72, NT = 22, pos = [], idx = [];
   for (let i = 0; i <= NA; i++) {
-    const al = i / NA * Math.PI * 2, ca = Math.cos(al), sa = Math.sin(al), tm = 1.42 + 0.15 * (1 - ca) + 0.08 * sa * sa;
+    const al = i / NA * Math.PI * 2, ca = Math.cos(al), sa = Math.sin(al), tm = 1.42 + 0.14 * (1 - ca) - 0.03 * sa * sa;
     for (let j = 0; j <= NT; j++) { const th = tm * j / NT, st2 = Math.sin(th); pos.push(A(ca) * st2 * ca, B * Math.cos(th) + (ca < 0 ? 0.05 * hr * ca * ca * st2 : 0), C * st2 * sa); }
   }
   for (let i = 0; i < NA; i++) for (let j = 0; j < NT; j++) { const a = i * (NT + 1) + j, bq = a + NT + 1; idx.push(a, bq, a + 1, a + 1, bq, bq + 1); }
@@ -1611,11 +1611,36 @@ function helmetRoad(hr, parent, px, py, rz) {
   };
   vent(0, 20, 80, 0.07); vent(0, 102, 152, 0.06);
   [-1, 1].forEach(e => { vent(e * 0.3, 16, 82, 0.075); vent(e * 0.3, 104, 150, 0.065); vent(e * 0.58, 22, 78, 0.07); vent(e * 0.58, 106, 142, 0.06); vent(e * 0.8, 40, 74, 0.05); vent(e * 0.8, 100, 128, 0.045); });
-  // 뒤 조절 다이얼
-  zcylSafe(V(-1.16 * hr, -0.36 * hr, 0), 0.09 * hr, 0.05 * hr, hl);
   return hl;
 }
 function zcylSafe(p, r, t, parent) { const m = mesh(new THREE.CylinderGeometry(r, r, t, 20), M.black, parent); m.position.copy(p); m.rotation.z = Math.PI / 2; return m; }
+
+
+// 스포츠 선글라스: 얼굴을 감싸는 한 장 렌즈(코 부분이 파임) + 위쪽 프레임 + 코받침 + 귀 위로 넘어가 뒤에서 살짝 꺾이는 다리. 특정 제품 형상 · 로고는 아님
+function sportGlasses(hg, kh, nose, ear) {
+  const g = new THREE.Group(); hg.add(g);
+  const ye = nose.y + 28 * kh, xf = nose.x - 8 * kh, R = 88 * kh, cx = xf - R, pm = 1.08, NP = 48, NV = 10;
+  const top = p => ye + 25 * kh - 7 * kh * Math.pow(Math.abs(p) / pm, 2), bot = p => ye - 31 * kh + 24 * kh * Math.exp(-Math.pow(p / 0.2, 2)) + 22 * kh * Math.pow(Math.abs(p) / pm, 3);
+  const at = (p, y) => V(cx + R * Math.cos(p) - 5 * kh * Math.pow((y - ye) / (25 * kh), 2), y, R * 0.93 * Math.sin(p));
+  const pos = [], idx = [];
+  for (let i = 0; i <= NP; i++) { const p = -pm + 2 * pm * i / NP, t = top(p), bo = bot(p); for (let j = 0; j <= NV; j++) { const q = at(p, bo + (t - bo) * j / NV); pos.push(q.x, q.y, q.z); } }
+  for (let i = 0; i < NP; i++) for (let j = 0; j < NV; j++) { const a = i * (NV + 1) + j, bq = a + NV + 1; idx.push(a, bq, a + 1, a + 1, bq, bq + 1); }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(idx); geo.computeVertexNormals();
+  const lensM = M.lens.clone(); lensM.side = THREE.DoubleSide; mesh(geo, lensM, g);
+  // 위쪽 프레임 (가운데가 조금 두꺼움)
+  const fr = []; for (let i = 0; i <= 24; i++) { const p = -pm + 2 * pm * i / 24; fr.push(at(p, top(p) + 0.5 * kh).add(V(0.8 * kh, 0, 0))); }
+  sweep(fr, u => (2.1 + 1.0 * Math.sin(Math.PI * u)) * kh, M.black, g, 60, 8);
+  // 코받침
+  [-1, 1].forEach(e => { const m = ball(at(e * 0.17, ye - 14 * kh).add(V(-7 * kh, 0, 0)), 3.2 * kh, M.black, g); m.scale.set(1, 1.7, 0.7); });
+  // 다리: 렌즈 위 모서리에서 귀 위로, 귀 뒤에서 아래로 살짝 꺾임
+  [-1, 1].forEach(e => {
+    const h = at(e * pm, top(pm) - 4 * kh), ez = e * (ear.z - 13 * kh), et = V(ear.x + 8 * kh, ear.y + 15 * kh, ez);
+    const pts = [h, V(h.x - 22 * kh, h.y - 1 * kh, e * Math.max(Math.abs(h.z) + 1 * kh, ear.z - 13 * kh)), V((h.x + et.x) / 2 - 8 * kh, (h.y + et.y) / 2, e * (ear.z - 11 * kh)), et, V(et.x - 20 * kh, et.y - 5 * kh, ez - e * 2 * kh), V(et.x - 34 * kh, et.y - 17 * kh, ez - e * 6 * kh)];
+    const tm = sweep(pts, u => (3.4 - 1.9 * u) * kh, M.black, g, 48, 8); tm.scale.z = 1; 
+    ball(h, 3.6 * kh, M.black, g);
+  });
+  return g;
+}
 
 // ─────────── 라이더 (뼈대가 있는 사람 모델) ───────────
 // MPFB(MakeHuman) 기본 메시 + 게임 엔진 리그(뼈 53개)를 GLB로 받아, 저지·빕·양말·장갑 경계를 따라 메시를 잘라 재질을 나눈 뒤 자전거 자세로 굽힘.
@@ -1639,11 +1664,12 @@ function prepRig(gl) {
     const l = p.x >= 0 ? '_l' : '_r', S = J['upperarm' + l], E = J['lowerarm' + l], W = J['hand' + l], se = E.clone().sub(S), ew = W.clone().sub(E);
     const t1 = p.clone().sub(S).dot(se) / se.lengthSq(); return t1 <= 1 ? t1 : 1 + Math.max(0, p.clone().sub(E).dot(ew) / ew.lengthSq());
   };
-  let hb = new THREE.Box3();
+  let hb = new THREE.Box3(); const lm = {};
   for (let i = 0; i < n0; i++) {
     v.fromBufferAttribute(pa, i).applyMatrix4(sk.matrixWorld); P.push(v.x, v.y, v.z); N.push(na.getX(i), na.getY(i), na.getZ(i)); U.push(ua ? ua.getX(i) : 0, ua ? ua.getY(i) : 0);
     let aw = 0, fw = 0, hw = 0, tw = 0;
     for (let c = 0; c < 4; c++) { const bi = ia.getComponent(i, c), w = wa.getComponent(i, c); SI.push(bi); SW.push(w); aw += cls[bi] * w; fw += fin[bi] * w; tw += ftB[bi] * w; if (bi === hdI) hw += w; }
+    if (hw > 0.9) { if (!lm.nose || v.z > lm.nose.z) lm.nose = v.clone(); if (!lm.ear || v.x > lm.ear.x) lm.ear = v.clone(); }
     FY.push(v.y); FA.push(armT(v)); FW.push(aw); FF.push(fw); FT.push(tw); FC.push(v.y + 0.4 * v.z); if (hw > 0.9) hb.expandByPoint(v);
   }
   // 한 값(f)의 등고선(t)을 따라 삼각형을 자름. 새 꼭짓점은 위치·법선·가중치를 보간
@@ -1685,7 +1711,7 @@ function prepRig(gl) {
   let idx = [], o = 0; grp.forEach((gq, i) => { geo.addGroup(o, gq.length, i); o += gq.length; idx = idx.concat(gq); }); geo.setIndex(idx);
   const dep = (hb.max.z - hb.min.z) / 2, hr = dep * 0.93, hc = new THREE.Vector3(0, hb.max.y - hr * 1.02, hb.min.z + hr * 0.96);
   RIG.scene = gl.scene; RIG.geo = geo; RIG.height = new THREE.Box3().setFromBufferAttribute(geo.attributes.position).max.y;
-  RIG.headR = hr; RIG.headLocal = bones[hdI].worldToLocal(hc.clone());
+  RIG.headR = hr; RIG.headLocal = bones[hdI].worldToLocal(hc.clone()); RIG.noseLocal = bones[hdI].worldToLocal(lm.nose.clone()); RIG.earLocal = bones[hdI].worldToLocal(lm.ear.clone());
 }
 const RIG_COLLAR = -0.012;
 function buildRiderRig() {
@@ -1720,8 +1746,8 @@ function buildRiderRig() {
   torso(lean); SPEC.lean = lean;
   // 헬멧 · 선글라스 (머리뼈를 따라감)
   const hr = RIG.headR * sc, hg = new THREE.Group(); hg.position.copy(bn.head.localToWorld(RIG.headLocal.clone()).applyMatrix4(inv)); hg.quaternion.copy(RZ(-lean * 0.3 + 0.1)); rd.add(hg);
-  const lens = mesh(new THREE.SphereGeometry(hr, 36, 8, Math.PI - 0.98, 1.96, 1.34, 0.32), M.lens, hg); lens.scale.set(1.04, 1.06, 0.82); lens.position.set(0.07 * hr, -0.22 * hr, 0);
-  helmetRoad(hr, hg, -0.04 * hr, 0.05 * hr, 0.1);
+  { rd.updateWorldMatrix(true, true); const toHg = l => hg.worldToLocal(bn.head.localToWorld(l.clone())); const nose = toHg(RIG.noseLocal), ear = toHg(RIG.earLocal); ear.z = Math.abs(ear.z); sportGlasses(hg, hr / 97, nose, ear); }
+  helmetRoad(hr, hg, -0.04 * hr, 0.1 * hr, 0.1);
   [-1, 1].forEach(e => { cyl(V(0.2 * hr, 0.2 * hr, e * 0.78 * hr), V(0.3 * hr, -0.98 * hr, e * 0.36 * hr), 0.028 * hr, 0.028 * hr, M.black, hg, 6); cyl(V(-0.42 * hr, 0.14 * hr, e * 0.74 * hr), V(0.1 * hr, -0.5 * hr, e * 0.66 * hr), 0.028 * hr, 0.028 * hr, M.black, hg, 6); });
   // 신발 (기존 형상 그대로)
   const ankB = {}; ['L', 'R'].forEach(q => { ankB[q] = ball(V(), 1, M.sock, rd); ankB[q].scale.set(47 * k, 40 * k, 37 * k); });
