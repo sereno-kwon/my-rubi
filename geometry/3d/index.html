@@ -1737,7 +1737,9 @@ function buildRiderRig() {
   // 몸통: 골반은 덜, 등 위쪽은 더 숙여 등이 둥글게 굽음. 팔이 거의 펴진 채 손이 닿는 각도를 찾음
   const torso = lean => {
     inst.position.set(0, 0, 0); sync();
-    [['pelvis', 0.5], ['spine_01', 0.72], ['spine_02', 0.95], ['spine_03', 1.12], ['neck_01', 0.42], ['head', 0.3]].forEach(([n, f]) => setQ(n, RZ(-lean * f + (n === 'head' ? 0.1 : 0)).multiply(q0[n])));
+    [['pelvis', 0.44], ['spine_01', 0.7], ['spine_02', 1.0], ['spine_03', 1.3], ['neck_01', 0.42], ['head', 0.3]].forEach(([n, f]) => setQ(n, RZ(-lean * f + (n === 'head' ? 0.1 : 0)).multiply(q0[n])));
+    // 어깨를 앞으로 말아 가슴을 넣음 (쇄골을 등 축 둘레로 돌림)
+    { const a3 = lean * 1.3, ax = V(Math.sin(a3), Math.cos(a3), 0); [['clavicle_r', 1], ['clavicle_l', -1]].forEach(([n, e]) => setQ(n, new THREE.Quaternion().setFromAxisAngle(ax, e * 0.34).multiply(RZ(-a3)).multiply(q0[n]))); }
     const mid = P('thigh_l').add(P('thigh_r')).multiplyScalar(0.5); inst.position.copy(SPEC.hip).sub(mid); sync();
     return P('upperarm_r').distanceTo(wrist(1)) - 0.93 * (Lu + Lf);
   };
