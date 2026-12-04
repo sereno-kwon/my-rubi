@@ -1509,7 +1509,8 @@ function loadShoe() {
 // 신발. 로컬 좌표: 뒤꿈치 바닥이 원점, x = 발끝 쪽, y = 위, z = 옆. side = 바깥쪽 방향(오른발 +1)
 //  clip = true 면 클릿 슈즈 QUOC M3 Pro: 블렌더 모델(GLB)이 있으면 그것을, 없으면 공개 사양(텅 없는 랩 어퍼, 나란한 레이스 가이드의 듀얼 다이얼, 카본 솔, 힐·토 패드, 3볼트 클릿)을 따라 그린 형상. 로고는 넣지 않음
 function shoeMesh(Ls, k, side, clip) {
-  if (clip && SHOE.ready) { const s = SHOE[side > 0 ? 'R' : 'L'].clone(); s.scale.setScalar(Ls / SHOE.len); return s; }
+  // 블렌더 모델은 크랭크(페달) 종류와 상관없이 씀. 플랫 페달이면 클릿만 숨김
+  if (SHOE.ready) { const s = SHOE[side > 0 ? 'R' : 'L'].clone(); s.scale.setScalar(Ls / SHOE.len); if (!clip) s.children.forEach(m => { if (m.material && m.material.name === 'QUOC_cleat') m.visible = false; }); return s; }
   const grp = new THREE.Group(), sm = (e0, e1, x) => { x = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return x * x * (3 - 2 * x); };
   const pt = (t, a) => {
     const tip = t > 0.84 ? Math.max(0.02, Math.pow(Math.max(0, 1 - Math.pow((t - 0.84) / 0.16, 2.4)), 0.5)) : 1, heel = 0.72 + 0.28 * Math.sqrt(1 - Math.pow(1 - Math.min(t / 0.1, 1), 2));
@@ -1633,7 +1634,7 @@ function poseRider(a) {
     { const kq = B.H / 1780 * 0.9, t1 = sol.j.clone().sub(hp).normalize(), t2 = sol.j.clone().sub(an).normalize(), nf = t1.clone().add(t2).normalize(), pa = R['patella' + q];      // 무릎뼈: 굽힌 바깥쪽
       pa.position.copy(sol.j).addScaledVector(nf, 30 * kq); pa.quaternion.setFromUnitVectors(UPY, t1.clone().sub(t2).normalize()); pa.scale.set(30 * kq, 40 * kq, 34 * kq);
       R['mall' + q][0].position.copy(an).add(V(4 * kq, 4 * kq, 29 * kq)); R['mall' + q][1].position.copy(an).add(V(4 * kq, 8 * kq, -29 * kq)); }                                 // 복사뼈
-    { const sh2 = R['shoe' + q], kk = H / 1780, clip = st.crankStyle === 'modern'; sh2.position.copy(rot(-0.66 * SHOE_L * H, (clip ? -8 : -15) * kk)); sh2.rotation.z = pitch; }
+    { const sh2 = R['shoe' + q], kk = H / 1780, clip = st.crankStyle === 'modern'; sh2.position.copy(rot(-0.66 * SHOE_L * H, (clip ? -8 : SHOE.ready ? -7 : -15) * kk)); sh2.rotation.z = pitch; }
     if (i === 0) SPEC.kneeNow = 180 - THREE.MathUtils.radToDeg(new THREE.Vector3().subVectors(hp, sol.j).angleTo(new THREE.Vector3().subVectors(sol.j, an)));
     // 팔
     const shp = sh.clone().setZ(s * B.shW), arm = ik2(shp, SPEC['hand' + s].clone(), B.upper, B.fore, V(-0.25, -1, s * 0.45));
@@ -1894,7 +1895,7 @@ function buildRiderRig() {
       aim('thigh' + l, dir0('thigh' + l, 'calf' + l), V(1, 0, 0), sol.j.clone().sub(hp), front);
       bn['calf' + l].position.set(0, B.thigh / sc, 0); aim('calf' + l, dir0('calf' + l, 'foot' + l), V(1, 0, 0), an.clone().sub(sol.j), front);
       bn['foot' + l].position.set(0, B.shank / sc, 0); setQ('foot' + l, RZ(pitch + 0.1).multiply(q0['foot' + l]));
-      const clip = st.crankStyle === 'modern'; shoe[q].position.copy(rot(-0.66 * SHOE_L * H, (clip ? -8 : -15) * k)); shoe[q].rotation.z = pitch; ankB[q].position.copy(an).add(V(4 * k, -6 * k, 0)); ankB[q].rotation.z = pitch;
+      const clip = st.crankStyle === 'modern'; shoe[q].position.copy(rot(-0.66 * SHOE_L * H, (clip ? -8 : SHOE.ready ? -7 : -15) * k)); shoe[q].rotation.z = pitch; ankB[q].position.copy(an).add(V(4 * k, -6 * k, 0)); ankB[q].rotation.z = pitch;
       if (s > 0) SPEC.kneeNow = 180 - THREE.MathUtils.radToDeg(new THREE.Vector3().subVectors(hp, sol.j).angleTo(new THREE.Vector3().subVectors(sol.j, an)));
     });
   };
@@ -1980,7 +1981,7 @@ function fillInfo() {
   const m = MODELS[st.model], sz = m.sizes[st.size], f = SPEC.fits[st.size];
   $('#cTitle').textContent = `${BRAND.short} ${mName(m)} · ${sz.size}`.trim();
   const wheelName = { 406: '20"', 559: '26"', 584: '650b', 622: '700c' }[b.rearBSD] || b.rearBSD;
-  $('#shoeNote').textContent = st.crankStyle === 'modern' ? (SHOE.ready ? '슈즈: QUOC M3 Pro (블렌더로 만든 3D 모델)' : '슈즈: QUOC M3 Pro (클릿 슈즈, 공개 사양을 따라 그린 형상)') : '슈즈: 플랫 페달용 기본 슈즈. 크랭크를 모던 4암(클립리스 페달)으로 바꾸면 QUOC M3 Pro가 됩니다.';
+  $('#shoeNote').textContent = SHOE.ready ? `슈즈: QUOC M3 Pro (블렌더로 만든 3D 모델)${st.crankStyle === 'modern' ? '' : ', 플랫 페달이라 클릿은 숨김'}` : st.crankStyle === 'modern' ? '슈즈: QUOC M3 Pro (클릿 슈즈, 공개 사양을 따라 그린 형상)' : '슈즈: 플랫 페달용 기본 슈즈 (QUOC M3 Pro 모델을 받는 중)';
   { const wsq = WHEELSETS[st.wheel], off = wsq && (b.rearBSD !== 622 || !SPEC.disc); $('#wheelNote').textContent = !wsq ? '' : `${wsq.brand} ${wsq.name}: 림 높이 앞 ${wsq.fd} · 뒤 ${wsq.rd} mm, 바깥 폭 ${wsq.width} mm, 스포크 앞 ${wsq.fs} · 뒤 ${wsq.rs}개 (카본). ${off ? '공개 스펙으로 그린 형상입니다. 실제 제품은 700c 디스크 전용이라, 지금 자전거에는 림 크기만 맞춰 그렸습니다.' : WGLB[st.wheel] && WGLB[st.wheel].state === 'ready' ? '블렌더로 만든 3D 모델입니다 (공개 스펙과 사진 기준, 로고 없음).' : '공개 스펙으로 그린 형상입니다.'}`; }
   $('#cSub').textContent = `${wheelName} × ${b.rearTire} mm · 크랭크 ${b.crankLen} mm · 스템 ${b.stemLen} mm${WHEELSETS[st.wheel] ? ` · 휠 ${WHEELSETS[st.wheel].brand} ${WHEELSETS[st.wheel].name}` : ''}${st.rider ? ` · 라이더 ${st.H} cm, 인심 ${st.I} cm` : ''}`;
   $('#mdesc').textContent = BRAND.id === 'cur' ? `지오메트리 앱의 지금 도면 · ${wheelName}` : `${CAT_KO[m.category] || m.category} · ${wheelName} · 공식 지오메트리 ${m.sizes.length}사이즈`;
