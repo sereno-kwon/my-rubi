@@ -1680,7 +1680,7 @@ function helmetStraps(hg, hr, nose, ear) {
 const HELMET = { ready: false, obj: null };
 function loadHelmet() {
   if (window.__noHelmetGlb) return;
-  new GLTFLoader().load('./helmet.glb?v=3', gl => { try { HELMET.obj = gl.scene; HELMET.ready = true; rebuild(); } catch (e) { console.warn('helmet glb', e); } }, undefined, e => console.warn('helmet glb', e));
+  new GLTFLoader().load('./helmet.glb?v=4', gl => { try { HELMET.obj = gl.scene; HELMET.ready = true; rebuild(); } catch (e) { console.warn('helmet glb', e); } }, undefined, e => console.warn('helmet glb', e));
 }
 function helmetRoad(hr, parent, px, py, rz) {
   const hl = new THREE.Group(); hl.position.set(px, py, 0); hl.rotation.z = rz; parent.add(hl);
