@@ -20,6 +20,11 @@ def light(loc,energy,size):
     bpy.ops.object.light_add(type='AREA',location=loc); l=bpy.context.object; l.data.energy=energy; l.data.size=size
     d=Vector((0.14,0,0.04))-l.location; l.rotation_euler=d.to_track_quat('-Z','Y').to_euler()
 light((0.3,-0.6,0.7),30,0.8); light((-0.4,0.5,0.5),14,1.0); light((0.6,0.4,0.2),8,0.5)
+if os.environ.get('NONORMAL'):
+    for m in bpy.data.materials:
+        if m.node_tree:
+            for n in m.node_tree.nodes:
+                if n.type=='NORMAL_MAP': n.inputs['Strength'].default_value=0
 cam=bpy.data.objects.new('cam',bpy.data.cameras.new('cam')); scn.collection.objects.link(cam); scn.camera=cam; cam.data.lens=70
 views={'lateral':(0.14,-0.62,0.10),'medial':(0.14,0.62,0.12),'front34':(0.55,-0.38,0.30),'rear34':(-0.30,-0.34,0.28),'top':(0.14,-0.05,0.65),'bottom':(0.14,-0.08,-0.6)}
 sel=sys.argv[sys.argv.index('--views')+1].split(',') if '--views' in sys.argv else list(views)

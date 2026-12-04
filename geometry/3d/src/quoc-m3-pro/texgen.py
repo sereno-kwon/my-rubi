@@ -5,7 +5,7 @@ from PIL import Image
 from shape import *
 
 NU, NV = 2048, 2048
-N_RIB = 200                       # 둘레 한 바퀴의 리브 수 (정수라야 위 가운데 이음매가 안 보임)
+N_RIB = 220                       # 둘레 한 바퀴의 리브 수 (정수라야 위 가운데 이음매가 안 보임)
 
 
 def ring_theta(x, phi):
@@ -23,12 +23,20 @@ def build():
     Xg = np.broadcast_to(X, (NV, NU))
     p = section_point(Xg, th)                 # (NV, NU, 3)
     y = p[..., 1]
-    # 둘레 길이 (열마다 누적)
+    # 둘레 길이: 칼라로 잘리지 않은 온전한 단면에서 위 가운데(바깥쪽 방향)부터 잰 길이
+    #  열린 단면(칼라 구간)과 닫힌 단면이 같은 기준을 쓰므로 리브·타공이 발등 앞에서 꺾이지 않음
+    NF = 1600
+    thf = np.linspace(np.pi / 2, np.pi / 2 - 2 * np.pi, NF)
+    pf = section_point(np.broadcast_to(X, (NF, NU)), np.broadcast_to(thf[:, None], (NF, NU)))
+    sf = np.vstack([np.zeros((1, NU)), np.cumsum(np.linalg.norm(np.diff(pf, axis=0), axis=-1), 0)])
+    Ptot = sf[-1]
+    s_full = np.empty((NV, NU))
+    for i in range(NU):
+        s_full[:, i] = np.interp(-th[:, i], -thf, sf[:, i])
+    d = np.where(s_full < Ptot / 2, s_full, s_full - Ptot)   # 위 가운데에서 잰 거리. + 바깥쪽, - 안쪽
     seg = np.linalg.norm(np.diff(p, axis=0), axis=-1)
     s = np.vstack([np.zeros((1, NU)), np.cumsum(seg, 0)])
-    Ptot = s[-1]
-    closed = np.array([abs(theta_ends(x)[0] - np.pi / 2) < 1e-6 and abs(theta_ends(x)[1] - np.pi / 2) < 1e-6 for x in X])
-    d = np.where(s < Ptot / 2, s, s - Ptot)          # 위 가운데에서 잰 거리. + 바깥쪽, - 안쪽
+    closed = np.zeros(NU, bool)
     ds_dv = np.gradient(s, axis=0) * NV              # mm per v
     dx_du = L
     b = yb(Xg)
@@ -42,7 +50,7 @@ def build():
     upper = ~carbon & ~bandz
 
     # 높이 맵 (mm)
-    rib = (0.5 + 0.5 * np.cos(2 * np.pi * N_RIB * v))[:, None] ** 1.5
+    rib = (0.5 + 0.5 * np.cos(2 * np.pi * N_RIB * s_full / Ptot)) ** 1.5
     h = 0.09 * rib * np.where(upper, 1.0, np.where(bandz, 0.45, 0.0))
     # 테두리 경계 홈 (용착 라인)
     h -= 0.16 * np.exp(-((hb - bandH) / 0.35) ** 2) * ~carbon
@@ -76,10 +84,16 @@ def build():
     hole = np.clip(1 - (rr - 0.45) / 0.18, 0, 1) * dots
     h -= 0.45 * hole
 
-    # 노멀 (OpenGL: +x = +u, +y = +v)
-    dh_du = np.gradient(h, axis=1) * NU / dx_du
-    dh_dv = np.gradient(h, axis=0) / np.maximum(ds_dv / NV, 1e-3)
-    n = np.stack([-dh_du * 1.0, -dh_dv * 1.0, np.ones_like(h)], -1)
+    # 노멀: 표면 위 높이 기울기를 UV 쌍대 기저(∇u, ∇v)로 표현. three.js가 탄젠트 없이 UV 미분으로 노멀맵을 풀 때
+    #  N + s·(x∇u + y∇v), s = 1 / max(|∇u|, |∇v|) 를 쓰므로 x = -h_u·m, y = -h_v·m (m = max|∇|) 로 넣으면 N - ∇h 가 됨
+    Pu = np.gradient(p, axis=1) * NU
+    Pv = np.gradient(p, axis=0) * NV
+    E = (Pu * Pu).sum(-1); F = (Pu * Pv).sum(-1); Gm = (Pv * Pv).sum(-1)
+    det = np.maximum(E * Gm - F * F, 1e-9)
+    m = np.sqrt(np.maximum(Gm / det, E / det))
+    h_u = np.gradient(h, axis=1) * NU
+    h_v = np.gradient(h, axis=0) * NV
+    n = np.stack([-h_u * m, -h_v * m, np.ones_like(h)], -1)
     n /= np.linalg.norm(n, axis=-1, keepdims=True)
     nimg = ((n * 0.5 + 0.5) * 255).round().astype(np.uint8)
 

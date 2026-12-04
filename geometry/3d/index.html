@@ -1459,7 +1459,7 @@ const SHOE_L = 0.157;      // 신발 길이 / 키 (178 cm에서 약 280 mm)
 // QUOC M3 Pro 블렌더 모델 (GLB, 오른발만 담고 왼발은 z를 뒤집어 만듦). 원본 스크립트: ./src/quoc-m3-pro/
 //  GLB 좌표: 미터, 뒤꿈치 끝이 x = 0, 밑창 바닥이 y = -0.007, z = 바깥쪽. 받기 전이나 실패하면 아래 절차형 형상으로 그림
 const SHOE = { ready: false, len: 0.2795, R: null, L: null };
-const SHOE_SRC = './quoc-m3-pro.glb?v=1';
+const SHOE_SRC = './quoc-m3-pro.glb?v=2';
 function loadShoe() {
   if (window.__noShoeGlb) return;
   new GLTFLoader().load(SHOE_SRC, gl => {
