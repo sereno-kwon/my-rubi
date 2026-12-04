@@ -1591,9 +1591,9 @@ function buildRider() {
   loft([sec(0.425, 132.5, 92), sec(0.455, 132.5, 92.5)], M.trim, rd);                                   // 저지 밑단 밴드
   loft([sec(0.965, 96, 68.5), sec(0.995, 66, 58.5)], M.trim, rd);                                       // 칼라
   // 목 · 머리 · 선글라스 · 헬멧
-  const nd = td.clone().lerp(V(0.5, 0.87, 0), 0.6).normalize(), nb = spine.getPoint(0.97), nt = nb.clone().addScaledVector(nd, B.neck * 0.95);
+  const nd = td.clone().lerp(V(0.5, 0.87, 0), 0.6).normalize(), nb = spine.getPoint(0.97), nt = nb.clone().addScaledVector(nd, B.neck * 0.95 * RIG_NECK);
   place(limb([[0, 56], [0.35, 47], [1, 48]], M.skin, k), nb, nt);
-  const hg = new THREE.Group(), hr = B.head; hg.position.copy(nt).add(V(0.22 * hr, 0.62 * hr, 0)); hg.rotation.z = -0.12; rd.add(hg);
+  const hg = new THREE.Group(), hr = B.head; hg.position.copy(nt).add(V(0.22 * hr, 0.62 * hr, 0)); hg.rotation.z = -0.12 + RIG_HEAD_PITCH - 0.1; rd.add(hg);
   const head = mesh(new THREE.SphereGeometry(hr, 36, 24), M.skin, hg); head.scale.set(0.9, 1.06, 0.74);
   const jaw = mesh(new THREE.SphereGeometry(hr * 0.62, 24, 16), M.skin, hg); jaw.position.set(hr * 0.2, -hr * 0.52, 0); jaw.scale.set(1, 0.9, 0.92);
   const lens = mesh(new THREE.SphereGeometry(hr, 36, 8, Math.PI - 1.15, 2.3, 1.3, 0.34), M.lens, hg); lens.scale.set(0.93, 1.06, 0.775);
@@ -1825,6 +1825,8 @@ function prepRig(gl) {
   RIG.headR = hr; RIG.headLocal = bones[hdI].worldToLocal(hc.clone()); RIG.noseLocal = bones[hdI].worldToLocal(lm.nose.clone()); RIG.earLocal = bones[hdI].worldToLocal(lm.ear.clone());
 }
 const RIG_COLLAR = -0.012;
+const RIG_NECK = 0.8;        // 목 길이 비율 (머리뼈를 목뼈 쪽으로 당김)
+const RIG_HEAD_PITCH = -0.06; // 머리 앞뒤 기울기(rad). 0.1 이면 앞을 올려다보고, 음수면 살짝 숙임
 function buildRiderRig() {
   const rd = new THREE.Group(); addTo(rd); parts.rider = rd; rd.visible = riderShown(); parts.R = null;
   RB = bodyDims(); const B = RB, H = B.H, k = H / 1780; solveUpper();
@@ -1832,6 +1834,7 @@ function buildRiderRig() {
   let sm = null; inst.traverse(o => { if (o.isSkinnedMesh) sm = o; });
   sm.geometry = RIG.geo; sm.material = [M.jersey, M.trim, M.skinRig, M.glove, M.bib, M.sole, M.sock]; sm.castShadow = sm.receiveShadow = true; sm.frustumCulled = false;
   const bn = {}; sm.skeleton.bones.forEach(bo => bn[bo.name] = bo);
+  bn.head.position.multiplyScalar(RIG_NECK); inst.updateMatrixWorld(true);   // 목을 짧게
   const rdQ = new THREE.Quaternion(), inv = new THREE.Matrix4(), ZA = V(0, 0, 1);
   const sync = () => { rd.updateWorldMatrix(true, false); inst.updateMatrixWorld(true); inv.copy(rd.matrixWorld).invert(); rd.getWorldQuaternion(rdQ).invert(); };
   const P = n => new THREE.Vector3().setFromMatrixPosition(bn[n].matrixWorld).applyMatrix4(inv);
@@ -1848,7 +1851,7 @@ function buildRiderRig() {
   // 몸통: 골반은 덜, 등 위쪽은 더 숙여 등이 둥글게 굽음. 팔이 거의 펴진 채 손이 닿는 각도를 찾음
   const torso = lean => {
     inst.position.set(0, 0, 0); sync();
-    [['pelvis', 0.44], ['spine_01', 0.7], ['spine_02', 1.0], ['spine_03', 1.3], ['neck_01', 0.42], ['head', 0.3]].forEach(([n, f]) => setQ(n, RZ(-lean * f + (n === 'head' ? 0.1 : 0)).multiply(q0[n])));
+    [['pelvis', 0.44], ['spine_01', 0.7], ['spine_02', 1.0], ['spine_03', 1.3], ['neck_01', 0.42], ['head', 0.3]].forEach(([n, f]) => setQ(n, RZ(-lean * f + (n === 'head' ? RIG_HEAD_PITCH : 0)).multiply(q0[n])));
     // 어깨를 앞으로 말아 가슴을 넣음 (쇄골을 등 축 둘레로 돌림)
     { const a3 = lean * 1.3, ax = V(Math.sin(a3), Math.cos(a3), 0); [['clavicle_r', 1], ['clavicle_l', -1]].forEach(([n, e]) => setQ(n, new THREE.Quaternion().setFromAxisAngle(ax, e * 0.34).multiply(RZ(-a3)).multiply(q0[n]))); }
     const mid = P('thigh_l').add(P('thigh_r')).multiplyScalar(0.5); inst.position.copy(SPEC.hip).sub(mid); sync();
@@ -1858,7 +1861,7 @@ function buildRiderRig() {
   if (torso(lo) < 0) lean = lo; else if (torso(hi) > 0) lean = hi; else for (let i = 0; i < 22; i++) { lean = (lo + hi) / 2; if (torso(lean) > 0) lo = lean; else hi = lean; }
   torso(lean); SPEC.lean = lean;
   // 헬멧 · 선글라스 (머리뼈를 따라감)
-  const hr = RIG.headR * sc, hg = new THREE.Group(); hg.position.copy(bn.head.localToWorld(RIG.headLocal.clone()).applyMatrix4(inv)); hg.quaternion.copy(RZ(-lean * 0.3 + 0.1)); rd.add(hg);
+  const hr = RIG.headR * sc, hg = new THREE.Group(); hg.position.copy(bn.head.localToWorld(RIG.headLocal.clone()).applyMatrix4(inv)); hg.quaternion.copy(RZ(-lean * 0.3 + RIG_HEAD_PITCH)); rd.add(hg);
   rd.updateWorldMatrix(true, true); const toHg = l => hg.worldToLocal(bn.head.localToWorld(l.clone())), nose = toHg(RIG.noseLocal), ear = toHg(RIG.earLocal); ear.z = Math.abs(ear.z); sportGlasses(hg, hr / 97, nose, ear);
   helmetRoad(hr, hg, -0.04 * hr, 0.1 * hr, 0.1);
   helmetStraps(hg, hr, nose, ear);
