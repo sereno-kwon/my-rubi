@@ -535,7 +535,8 @@ function makeMats() {
   M.saddle = new THREE.MeshPhysicalMaterial({ color: st.saddle === 'brown' ? '#7b4726' : '#1a1a1a', roughness: 0.62, clearcoat: 0.15, clearcoatRoughness: 0.5, normalMap: grainTex(), normalScale: new THREE.Vector2(0.3, 0.3) });
   M.chain = new THREE.MeshStandardMaterial({ color: '#9a9a98', metalness: 1, roughness: 0.34 });
   M.rotor = new THREE.MeshStandardMaterial({ color: '#d0d0d0', metalness: 1, roughness: 0.3, side: THREE.DoubleSide });
-  M.skin = new THREE.MeshStandardMaterial({ color: '#c79f84', roughness: 0.62, metalness: 0 });
+  M.skin = new THREE.MeshPhysicalMaterial({ color: '#c79f84', roughness: 0.56, metalness: 0, sheen: 0.45, sheenRoughness: 0.55, sheenColor: new THREE.Color('#e7a58c'), specularIntensity: 0.55 });
+  M.skinRig = M.skin.clone(); M.skinRig.vertexColors = true;   // 라이더 메시만 정점 색 (얼굴 · 머리카락)
   M.jersey = new THREE.MeshStandardMaterial({ color: st.jersey, roughness: 0.82, metalness: 0 });
   { const jc = new THREE.Color(st.jersey), l = jc.getHSL({}).l; M.trim = new THREE.MeshStandardMaterial({ color: l < 0.25 ? jc.clone().lerp(new THREE.Color('#ffffff'), 0.5) : jc.clone().multiplyScalar(0.62), roughness: 0.8, metalness: 0 }); }   // 소매·칼라·옆 패널 띠
   M.shoeGloss = new THREE.MeshPhysicalMaterial({ color: '#f6f5f1', roughness: 0.15, clearcoat: 1, clearcoatRoughness: 0.08 });
@@ -1648,8 +1649,20 @@ function poseRider(a) {
 
 // 로드 헬멧: 뒤가 조금 긴 셸(이마는 높고 옆 · 뒤는 내려오는 테두리) + 앞뒤로 긴 통풍구 + 안쪽 라이너. 특정 제품 형상은 아님
 let helmetInMat = null;
+// 블렌더 헬멧 (두께 있는 EPS 셸, 실제로 뚫린 통풍구, 뒤 리텐션 다이얼). 머리 반경 1 기준이라 hr 배로 씀. 원본: ./src/helmet/
+const HELMET = { ready: false, obj: null };
+function loadHelmet() {
+  if (window.__noHelmetGlb) return;
+  new GLTFLoader().load('./helmet.glb?v=1', gl => { try { HELMET.obj = gl.scene; HELMET.ready = true; rebuild(); } catch (e) { console.warn('helmet glb', e); } }, undefined, e => console.warn('helmet glb', e));
+}
 function helmetRoad(hr, parent, px, py, rz) {
   const hl = new THREE.Group(); hl.position.set(px, py, 0); hl.rotation.z = rz; parent.add(hl);
+  if (!helmetInMat) helmetInMat = new THREE.MeshStandardMaterial({ color: '#141415', roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
+  if (HELMET.ready) {
+    const o = HELMET.obj.clone(); o.scale.setScalar(hr);
+    o.traverse(m => { if (!m.isMesh) return; const n = m.material.name; m.material = n === 'HELMET_shell' ? M.helmet : n === 'HELMET_eps' ? helmetInMat : M.black; m.castShadow = m.receiveShadow = true; });
+    hl.add(o); return hl;
+  }
   const A = ca => (ca >= 0 ? 1.2 : 1.36) * hr, B = 1.05 * hr, C = 0.93 * hr;
   const NA = 72, NT = 22, pos = [], idx = [];
   for (let i = 0; i <= NA; i++) {
@@ -1712,7 +1725,7 @@ function sportGlasses(hg, kh, nose, ear) {
 // MPFB(MakeHuman) 기본 메시 + 게임 엔진 리그(뼈 53개)를 GLB로 받아, 저지·빕·양말·장갑 경계를 따라 메시를 잘라 재질을 나눈 뒤 자전거 자세로 굽힘.
 // 파일을 못 받으면 아래의 마네킹(buildRider 원래 방식)으로 그림.
 const RIG = { ready: false };
-const RIDER_SRC = './rider.glb?v=1';
+const RIDER_SRC = './rider.glb?v=2';   // v2: 얼굴 정점 색(머리카락 · 눈썹 · 입술 · 볼 · 수염 그림자 · 주변 차폐), 만드는 스크립트 ./src/rider-face/
 function loadRig() {
   if (!RIDER_SRC || window.__noRig) return;
   const done = gl => { try { prepRig(gl); RIG.ready = true; rebuild(); } catch (e) { console.warn('rider rig', e); } };
@@ -1725,14 +1738,14 @@ function prepRig(gl) {
   const g0 = sk.geometry, bones = sk.skeleton.bones, J = {}; bones.forEach(bo => J[bo.name] = new THREE.Vector3().setFromMatrixPosition(bo.matrixWorld));
   const cls = bones.map(bo => /upperarm|lowerarm|hand|index|middle|ring|pinky|thumb/.test(bo.name) ? 1 : 0), fin = bones.map(bo => /(index|middle|ring|pinky)_0[23]|thumb_03/.test(bo.name) ? 1 : 0), hdI = bones.findIndex(bo => bo.name === 'head'), ftB = bones.map(bo => /^(foot|ball)_/.test(bo.name) ? 1 : 0);
   const pa = g0.attributes.position, na = g0.attributes.normal, ua = g0.attributes.uv, ia = g0.attributes.skinIndex, wa = g0.attributes.skinWeight, n0 = pa.count;
-  const P = [], N = [], U = [], SI = [], SW = [], FY = [], FA = [], FW = [], FF = [], FT = [], FC = [], FH = [], v = new THREE.Vector3();
+  const P = [], N = [], U = [], CL = [], SI = [], SW = [], FY = [], FA = [], FW = [], FF = [], FT = [], FC = [], FH = [], v = new THREE.Vector3(), ca = g0.attributes.color;
   const armT = p => {
     const l = p.x >= 0 ? '_l' : '_r', S = J['upperarm' + l], E = J['lowerarm' + l], W = J['hand' + l], se = E.clone().sub(S), ew = W.clone().sub(E);
     const t1 = p.clone().sub(S).dot(se) / se.lengthSq(); return t1 <= 1 ? t1 : 1 + Math.max(0, p.clone().sub(E).dot(ew) / ew.lengthSq());
   };
   let hb = new THREE.Box3(); const lm = {};
   for (let i = 0; i < n0; i++) {
-    v.fromBufferAttribute(pa, i).applyMatrix4(sk.matrixWorld); P.push(v.x, v.y, v.z); N.push(na.getX(i), na.getY(i), na.getZ(i)); U.push(ua ? ua.getX(i) : 0, ua ? ua.getY(i) : 0);
+    v.fromBufferAttribute(pa, i).applyMatrix4(sk.matrixWorld); P.push(v.x, v.y, v.z); N.push(na.getX(i), na.getY(i), na.getZ(i)); U.push(ua ? ua.getX(i) : 0, ua ? ua.getY(i) : 0); CL.push(ca ? ca.getX(i) : 1, ca ? ca.getY(i) : 1, ca ? ca.getZ(i) : 1);
     let aw = 0, fw = 0, hw = 0, tw = 0;
     for (let c = 0; c < 4; c++) { const bi = ia.getComponent(i, c), w = wa.getComponent(i, c); SI.push(bi); SW.push(w); aw += cls[bi] * w; fw += fin[bi] * w; tw += ftB[bi] * w; if (bi === hdI) hw += w; }
     if (hw > 0.9) { if (!lm.nose || v.z > lm.nose.z) lm.nose = v.clone(); if (!lm.ear || v.x > lm.ear.x) lm.ear = v.clone(); }
@@ -1746,7 +1759,7 @@ function prepRig(gl) {
   let tris = []; { const ix = g0.index; for (let i = 0; i < ix.count; i += 3) tris.push([ix.getX(i), ix.getX(i + 1), ix.getX(i + 2)]); }
   const mix = (a, bq, t) => {
     const id = FY.length, L = (A, n) => { for (let c = 0; c < n; c++) A.push(A[a * n + c] * (1 - t) + A[bq * n + c] * t); };
-    L(P, 3); L(N, 3); L(U, 2); [FY, FA, FW, FF, FT, FC, FH].forEach(A => A.push(A[a] * (1 - t) + A[bq] * t));
+    L(P, 3); L(N, 3); L(U, 2); L(CL, 3); [FY, FA, FW, FF, FT, FC, FH].forEach(A => A.push(A[a] * (1 - t) + A[bq] * t));
     const m = new Map(); for (let c = 0; c < 4; c++) { m.set(SI[a * 4 + c], (m.get(SI[a * 4 + c]) || 0) + SW[a * 4 + c] * (1 - t)); m.set(SI[bq * 4 + c], (m.get(SI[bq * 4 + c]) || 0) + SW[bq * 4 + c] * t); }
     const top = [...m.entries()].sort((x, y) => y[1] - x[1]).slice(0, 4), sum = top.reduce((q, e) => q + e[1], 0) || 1;
     for (let c = 0; c < 4; c++) { SI.push(top[c] ? top[c][0] : 0); SW.push(top[c] ? top[c][1] / sum : 0); }
@@ -1776,7 +1789,7 @@ function prepRig(gl) {
     else if (y < Y.foot || m(FT) > 0.45) return; else k = y < Y.sock ? 6 : y < Y.hem ? 2 : y < Y.hem + 0.02 ? 5 : y < Y.waist ? 4 : y < Y.waist + 0.018 ? 1 : c < Y.collar - 0.016 ? 0 : c < Y.collar ? 1 : 2;
     grp[k].push(t[0], t[1], t[2]);
   });
-  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); geo.setAttribute('color', new THREE.Float32BufferAttribute(CL, 3));
   geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(SI, 4)); geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(SW, 4));
   let idx = [], o = 0; grp.forEach((gq, i) => { geo.addGroup(o, gq.length, i); o += gq.length; idx = idx.concat(gq); }); geo.setIndex(idx);
   { const nOld = geo.attributes.normal.array.slice(); geo.computeVertexNormals(); const nn = geo.attributes.normal.array; for (let i = 0; i < FH.length; i++) if (FH[i] < 0.0015) { nn[i * 3] = nOld[i * 3]; nn[i * 3 + 1] = nOld[i * 3 + 1]; nn[i * 3 + 2] = nOld[i * 3 + 2]; } }
@@ -1790,7 +1803,7 @@ function buildRiderRig() {
   RB = bodyDims(); const B = RB, H = B.H, k = H / 1780; solveUpper();
   const inst = SkeletonUtils.clone(RIG.scene), sc = H / RIG.height; inst.scale.setScalar(sc); inst.rotation.y = Math.PI / 2; rd.add(inst);
   let sm = null; inst.traverse(o => { if (o.isSkinnedMesh) sm = o; });
-  sm.geometry = RIG.geo; sm.material = [M.jersey, M.trim, M.skin, M.glove, M.bib, M.sole, M.sock]; sm.castShadow = sm.receiveShadow = true; sm.frustumCulled = false;
+  sm.geometry = RIG.geo; sm.material = [M.jersey, M.trim, M.skinRig, M.glove, M.bib, M.sole, M.sock]; sm.castShadow = sm.receiveShadow = true; sm.frustumCulled = false;
   const bn = {}; sm.skeleton.bones.forEach(bo => bn[bo.name] = bo);
   const rdQ = new THREE.Quaternion(), inv = new THREE.Matrix4(), ZA = V(0, 0, 1);
   const sync = () => { rd.updateWorldMatrix(true, false); inst.updateMatrixWorld(true); inv.copy(rd.matrixWorld).invert(); rd.getWorldQuaternion(rdQ).invert(); };
@@ -2125,7 +2138,7 @@ function loop() {
   requestAnimationFrame(loop);
 }
 loop();
-loadRig(); loadShoe();
+loadRig(); loadShoe(); loadHelmet();
 window.__bike = { RIG, st, PT, gtao, composer, camera, controls, world, scene, renderer, key, get g() { return g; }, get b() { return b; }, SPEC, frameCamera, rebuild };
 
 </script>
