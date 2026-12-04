@@ -547,7 +547,8 @@ function makeMats() {
   M.sock = new THREE.MeshStandardMaterial({ color: '#f1efea', roughness: 0.85, metalness: 0 });
   M.shoe = new THREE.MeshPhysicalMaterial({ color: '#efede8', roughness: 0.42, clearcoat: 0.25, clearcoatRoughness: 0.5 });
   M.glove = new THREE.MeshStandardMaterial({ color: '#232325', roughness: 0.75, metalness: 0 });
-  M.helmet = new THREE.MeshPhysicalMaterial({ color: '#ecebe6', roughness: 0.38, clearcoat: 0.5, clearcoatRoughness: 0.3 });
+  M.helmet = new THREE.MeshPhysicalMaterial({ color: '#8d9093', roughness: 0.6, metalness: 0, clearcoat: 0.08, clearcoatRoughness: 0.6 });   // 무광 그레이
+  M.strap = new THREE.MeshStandardMaterial({ color: '#19191b', roughness: 0.8, metalness: 0, side: THREE.DoubleSide });   // 나일론 웨빙
   M.lens = new THREE.MeshPhysicalMaterial({ color: '#17181a', roughness: 0.12, metalness: 0.4, clearcoat: 1 });
   M.fender = new THREE.MeshStandardMaterial({ color: silver ? '#c8c8c6' : '#1c1c1c', metalness: silver ? 1 : 0.2, roughness: 0.3, side: THREE.DoubleSide });
 }
@@ -1601,7 +1602,7 @@ function buildRider() {
   [-1, 1].forEach(e => { const ear = mesh(new THREE.SphereGeometry(hr * 0.2, 14, 10), M.skin, hg); ear.position.set(-hr * 0.06, -hr * 0.12, e * hr * 0.73); ear.scale.set(0.7, 1, 0.32); });
   // 헬멧: 셸 + 통풍구 + 턱끈
   helmetRoad(hr, hg, -0.1 * hr, 0.2 * hr, -0.16);
-  [-1, 1].forEach(e => { cyl(V(0.2 * hr, 0.16 * hr, e * 0.7 * hr), V(0.28 * hr, -0.92 * hr, e * 0.3 * hr), 0.028 * hr, 0.028 * hr, M.black, hg, 6); cyl(V(-0.42 * hr, 0.1 * hr, e * 0.66 * hr), V(0.1 * hr, -0.52 * hr, e * 0.6 * hr), 0.028 * hr, 0.028 * hr, M.black, hg, 6); });
+  helmetStraps(hg, hr, V(0.86 * hr, -0.2 * hr, 0), V(-0.06 * hr, -0.12 * hr, 0.78 * hr));
 }
 // 상체: 손이 핸들바에 닿도록 몸통 각도를 찾음 (팔은 약간 굽힘)
 function solveUpper() {
@@ -1649,11 +1650,37 @@ function poseRider(a) {
 
 // 로드 헬멧: 뒤가 조금 긴 셸(이마는 높고 옆 · 뒤는 내려오는 테두리) + 앞뒤로 긴 통풍구 + 안쪽 라이너. 특정 제품 형상은 아님
 let helmetInMat = null;
+// 헬멧 턱끈: 납작한 웨빙(폭 15 mm) 리본. 헬멧 안 앞 · 뒤 고정점 → 귀 아래 분배기 → 턱 아래 버클. nose · ear 는 머리 그룹(hg) 좌표 (ear.z > 0)
+function helmetStraps(hg, hr, nose, ear) {
+  const g = new THREE.Group(); hg.add(g);
+  const ribbon = (pts, w, th) => {
+    const cv = new THREE.CatmullRomCurve3(pts, false, 'centripetal'), NS = 28, pos = [], idx = [];
+    for (let i = 0; i <= NS; i++) {
+      const u = i / NS, p = cv.getPoint(u), t = cv.getTangent(u), n = p.clone().normalize(), wv = new THREE.Vector3().crossVectors(t, n).normalize(), nn = new THREE.Vector3().crossVectors(wv, t).normalize();
+      p.addScaledVector(nn, 0.012 * hr);
+      [[-1, 0], [1, 0], [1, 1], [-1, 1]].forEach(([a, b2]) => { const q = p.clone().addScaledVector(wv, a * w / 2).addScaledVector(nn, b2 * th); pos.push(q.x, q.y, q.z); });
+      if (i < NS) for (let k = 0; k < 4; k++) { const a0 = i * 4 + k, a1 = i * 4 + (k + 1) % 4; idx.push(a0, a1, a1 + 4, a0, a1 + 4, a0 + 4); }
+    }
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(idx); geo.computeVertexNormals();
+    return mesh(geo, M.strap, g);
+  };
+  const box = (c, sx, sy, sz, out) => { const m = mesh(new THREE.BoxGeometry(sx, sy, sz), M.black, g); m.position.copy(c); m.quaternion.setFromUnitVectors(V(0, 0, 1), out.clone().normalize()); return m; };
+  const W = 0.15 * hr, TH = 0.014 * hr, cb = V(nose.x - 0.42 * hr, nose.y - 0.9 * hr, 0);
+  [-1, 1].forEach(e => {
+    const z = d => e * (ear.z + d * hr), F = V(ear.x + 0.3 * hr, ear.y + 0.42 * hr, z(-0.1)), R = V(ear.x - 0.4 * hr, ear.y + 0.3 * hr, z(-0.1)), S = V(ear.x + 0.05 * hr, ear.y - 0.36 * hr, z(-0.02));
+    ribbon([F, V(ear.x + 0.2 * hr, ear.y - 0.04 * hr, z(-0.05)), S], W, TH);                     // 앞 끈 (귀 앞)
+    ribbon([R, V(ear.x - 0.2 * hr, ear.y - 0.1 * hr, z(-0.04)), S], W, TH);                      // 뒤 끈 (귀 뒤)
+    ribbon([S, V(S.x + 0.12 * hr, S.y - 0.26 * hr, z(-0.24)), V(cb.x - 0.03 * hr, cb.y + 0.03 * hr, e * 0.16 * hr), cb], W, TH);   // 턱 끈
+    box(S.clone().add(V(0, 0, e * 0.02 * hr)), 0.13 * hr, 0.21 * hr, 0.04 * hr, V(0, 0, e));     // 귀 아래 분배기
+  });
+  box(cb.clone().add(V(-0.02 * hr, -0.02 * hr, 0)), 0.1 * hr, 0.05 * hr, 0.24 * hr, cb.clone());  // 버클
+  return g;
+}
 // 블렌더 헬멧 (두께 있는 EPS 셸, 실제로 뚫린 통풍구, 뒤 리텐션 다이얼). 머리 반경 1 기준이라 hr 배로 씀. 원본: ./src/helmet/
 const HELMET = { ready: false, obj: null };
 function loadHelmet() {
   if (window.__noHelmetGlb) return;
-  new GLTFLoader().load('./helmet.glb?v=2', gl => { try { HELMET.obj = gl.scene; HELMET.ready = true; rebuild(); } catch (e) { console.warn('helmet glb', e); } }, undefined, e => console.warn('helmet glb', e));
+  new GLTFLoader().load('./helmet.glb?v=3', gl => { try { HELMET.obj = gl.scene; HELMET.ready = true; rebuild(); } catch (e) { console.warn('helmet glb', e); } }, undefined, e => console.warn('helmet glb', e));
 }
 function helmetRoad(hr, parent, px, py, rz) {
   const hl = new THREE.Group(); hl.position.set(px, py, 0); hl.rotation.z = rz; parent.add(hl);
@@ -1832,9 +1859,9 @@ function buildRiderRig() {
   torso(lean); SPEC.lean = lean;
   // 헬멧 · 선글라스 (머리뼈를 따라감)
   const hr = RIG.headR * sc, hg = new THREE.Group(); hg.position.copy(bn.head.localToWorld(RIG.headLocal.clone()).applyMatrix4(inv)); hg.quaternion.copy(RZ(-lean * 0.3 + 0.1)); rd.add(hg);
-  { rd.updateWorldMatrix(true, true); const toHg = l => hg.worldToLocal(bn.head.localToWorld(l.clone())); const nose = toHg(RIG.noseLocal), ear = toHg(RIG.earLocal); ear.z = Math.abs(ear.z); sportGlasses(hg, hr / 97, nose, ear); }
+  rd.updateWorldMatrix(true, true); const toHg = l => hg.worldToLocal(bn.head.localToWorld(l.clone())), nose = toHg(RIG.noseLocal), ear = toHg(RIG.earLocal); ear.z = Math.abs(ear.z); sportGlasses(hg, hr / 97, nose, ear);
   helmetRoad(hr, hg, -0.04 * hr, 0.1 * hr, 0.1);
-  [-1, 1].forEach(e => { cyl(V(0.2 * hr, 0.2 * hr, e * 0.78 * hr), V(0.3 * hr, -0.98 * hr, e * 0.36 * hr), 0.028 * hr, 0.028 * hr, M.black, hg, 6); cyl(V(-0.42 * hr, 0.14 * hr, e * 0.74 * hr), V(0.1 * hr, -0.5 * hr, e * 0.66 * hr), 0.028 * hr, 0.028 * hr, M.black, hg, 6); });
+  helmetStraps(hg, hr, nose, ear);
   // 신발 (기존 형상 그대로)
   const ankB = {}; ['L', 'R'].forEach(q => { ankB[q] = ball(V(), 1, M.sock, rd); ankB[q].scale.set(47 * k, 40 * k, 37 * k); });
   const shoe = {}; ['L', 'R'].forEach(q => { shoe[q] = shoeMesh(SHOE_L * H, k, q === 'R' ? 1 : -1, st.crankStyle === 'modern'); rd.add(shoe[q]); });
