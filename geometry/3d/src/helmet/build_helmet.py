@@ -1,4 +1,4 @@
-# 블렌더(bpy)로 로드 헬멧을 만들어 GLB로 내보냄. 특정 제품 형상 · 로고는 아님
+# 블렌더(bpy)로 로드 헬멧(가벼운 클라이밍 타입: 크고 많은 통풍구)을 만들어 GLB로 내보냄. 특정 제품 형상 · 로고는 아님
 # 실행: python3 build_helmet.py --out ../../helmet.glb
 # 좌표: 헬멧 좌표(머리 반경 hr = 1) x = 앞, y = 위, z = 옆. 3D 보기의 헬멧 그룹(hl)과 같은 축 · 단위라서 hr 배로 키워 씀
 #  마지막에 블렌더 좌표(x, -z, y)로 바꿔 내보내면 GLB 안에서 다시 x 앞 · y 위 · z 옆이 됨
@@ -16,7 +16,7 @@ D = math.pi / 180
 bpy.ops.wm.read_factory_settings(use_empty=True)
 
 # 셸 바깥면: 앞뒤 반경 A(앞 1.30, 뒤 1.42), 위 B, 옆 C. 헬멧 두께(EPS) T
-AF, AR, B, C, T = 1.30, 1.42, 1.15, 1.08, 0.16
+AF, AR, B, C, T = 1.29, 1.38, 1.13, 1.07, 0.15
 
 
 def A(ca):
@@ -111,27 +111,39 @@ def slice_point(zf, t):
     return p, n, tg
 
 
-def vent_cutter(zf, t0, t1, w, name):
-    """앞뒤로 긴 통풍구 자르개: 길을 따라 둥근 사각 단면, 바깥면 위 0.1 ~ 안쪽 0.35 까지 관통"""
-    N, K = 24, 12
+def surf_normal(al, th):
+    e = 1e-3
+    p = surf(al, th)
+    da = surf(al + e, th) - surf(al - e, th)
+    dt = surf(al, th + e) - surf(al, th - e)
+    n = dt.cross(da).normalized()
+    if n.dot(p) < 0:
+        n = -n
+    return p, n
+
+
+def path_cutter(samples, w, name, depth=(-0.35, 0.10), taper=0.5):
+    """samples: [(점, 법선), ...] 바깥면 위 길. 둥근 사각 단면(반폭 w)으로 셸을 관통하는 자르개"""
+    K = 12
     bm = bmesh.new()
     rings = []
-    for i in range(N + 1):
-        u = i / N
-        t = (t0 + (t1 - t0) * u) * D
-        p, n, tg = slice_point(zf, t)
+    m = len(samples)
+    lo, hi = depth
+    for i, (p, n) in enumerate(samples):
+        u = i / (m - 1)
+        q0 = samples[max(0, i - 1)][0]; q1 = samples[min(m - 1, i + 1)][0]
+        tg = (q1 - q0).normalized()
         sd = n.cross(tg).normalized()
-        hw = max(0.012, w * math.sin(math.pi * (0.04 + 0.92 * u)) ** 0.5)
+        hw = max(0.012, w * math.sin(math.pi * (0.04 + 0.92 * u)) ** taper)
         ring = []
         for k in range(K):
             ang = k / K * 2 * math.pi
             cs, sn = math.cos(ang), math.sin(ang)
-            # 단면: 옆 방향 hw, 법선 방향 -0.35 ~ +0.10, 모서리 둥근 사각
             sx = hw * np.sign(cs) * abs(cs) ** 0.35
-            sy = -0.125 + 0.225 * np.sign(sn) * abs(sn) ** 0.35
+            sy = (lo + hi) / 2 + (hi - lo) / 2 * np.sign(sn) * abs(sn) ** 0.35
             ring.append(bm.verts.new(p + sd * sx + n * sy))
         rings.append(ring)
-    for i in range(N):
+    for i in range(m - 1):
         for k in range(K):
             k2 = (k + 1) % K
             bm.faces.new((rings[i][k], rings[i][k2], rings[i + 1][k2], rings[i + 1][k]))
@@ -143,6 +155,28 @@ def vent_cutter(zf, t0, t1, w, name):
     return ob
 
 
+def vent_cutter(zf, t0, t1, w, name):
+    """앞뒤로 긴 통풍구: z = zf·C 단면을 따라 앞(0°) → 위(90°) → 뒤(180°)"""
+    N = 24
+    smp = []
+    for i in range(N + 1):
+        t = (t0 + (t1 - t0) * i / N) * D
+        p, n, tg = slice_point(zf, t)
+        smp.append((p, n))
+    return path_cutter(smp, w, name)
+
+
+def brow_cutter(a0, a1, dth, w, name):
+    """이마 흡입구: 아랫단에서 dth 만큼 위, 좌우로 긴 구멍 (al 각도 범위, 도)"""
+    N = 16
+    smp = []
+    for i in range(N + 1):
+        al = (a0 + (a1 - a0) * i / N) * D
+        th = th_max(al) - dth
+        smp.append(surf_normal(al, th))
+    return path_cutter(smp, w, name, taper=0.35)
+
+
 shell = build_shell()
 shell.data.materials.append(M_SHELL); shell.data.materials.append(M_EPS)
 sol = shell.modifiers.new('eps', 'SOLIDIFY'); sol.thickness = T; sol.offset = -1; sol.use_rim = True
@@ -150,13 +184,16 @@ sol.material_offset = 1; sol.material_offset_rim = 1; sol.use_even_offset = True
 bpy.context.view_layer.objects.active = shell
 bpy.ops.object.modifier_apply(modifier='eps')
 
-# 통풍구 (z 단면 비율, 시작 · 끝 각도, 반폭)
-VENTS = [(0.0, 26, 74, 0.075), (0.0, 104, 150, 0.065)]
+# 통풍구: 가벼운 클라이밍 헬멧 느낌. 크고 많은 앞뒤 채널 + 이마 흡입구 + 뒤 배출구 (다리 폭은 최소 0.09 hr 정도 남김)
+VENTS = [(0.0, 9, 82, 0.08), (0.0, 97, 160, 0.074)]
 for e in (-1, 1):
-    VENTS += [(e * 0.27, 20, 76, 0.08), (e * 0.27, 103, 148, 0.07), (e * 0.53, 24, 72, 0.075), (e * 0.53, 106, 140, 0.062),
-              (e * 0.76, 40, 70, 0.055), (e * 0.76, 104, 126, 0.05)]
-for k, (zf, t0, t1, w) in enumerate(VENTS):
-    cutter = vent_cutter(zf, t0, t1, w, f'cut{k}')
+    VENTS += [(e * 0.215, 9, 84, 0.08), (e * 0.215, 96, 158, 0.076),
+              (e * 0.43, 13, 82, 0.078), (e * 0.43, 98, 152, 0.072),
+              (e * 0.635, 26, 78, 0.07), (e * 0.635, 100, 144, 0.064),
+              (e * 0.815, 40, 74, 0.052), (e * 0.815, 103, 132, 0.048)]
+cutters = [vent_cutter(zf, t0, t1, w, f'cut{k}') for k, (zf, t0, t1, w) in enumerate(VENTS)]
+# 이마 쪽은 앞뒤 채널이 아랫단 가까이까지 내려와 흡입구 역할 (가로 흡입구는 채널과 겹쳐 사다리처럼 보여서 뺌)
+for k, cutter in enumerate(cutters):
     bo = shell.modifiers.new(f'b{k}', 'BOOLEAN'); bo.operation = 'DIFFERENCE'; bo.solver = 'EXACT'; bo.object = cutter
     try:
         bo.material_mode = 'TRANSFER'
