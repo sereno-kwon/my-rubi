@@ -74,7 +74,7 @@ def mat(name, color, rough, metal=0.0, coat=0.0):
     return m
 
 
-M_SHELL = mat('HELMET_shell', (0.27, 0.28, 0.29), 0.6, coat=0.1)
+M_SHELL = mat('HELMET_shell', (0.27, 0.28, 0.29), 0.6, coat=0.1)   # 3D 보기에서는 앱의 무광 그레이(M.helmet)로 바뀜
 M_EPS = mat('HELMET_eps', (0.03, 0.03, 0.033), 0.85)
 M_TRIM = mat('HELMET_trim', (0.02, 0.02, 0.022), 0.5)
 
