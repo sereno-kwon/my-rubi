@@ -3,7 +3,7 @@
 // 본문을 innerHTML로 넣으면 스크립트가 돌지 않으므로, strategy.js가 본문을 넣은 뒤 MRMap.enhance(main)을 부름.
 // 1) 바탕 그림을 인라인 SVG로 바꿔 시·도(광역시 포함)를 클릭할 수 있게 하고
 // 2) 지역을 누르면 그 지역으로 확대(viewBox 애니메이션), 같은 지역이나 바다를 다시 누르거나 '전체 보기'를 누르면 원래대로.
-// 확대해도 점·글자 크기는 그대로 보이도록 1/배율로 줄여 그림.
+// 확대해도 점·글자 크기는 그대로 보이도록 1/배율로 줄여 그림. 광역시 구·군 경계(.gu)와 이름(.gul)은 확대했을 때만 보임.
 (function () {
   const NS = 'http://www.w3.org/2000/svg';
   const cache = {};
@@ -11,7 +11,7 @@
   const DUR = 380;
 
   function loadBase(href) {
-    const url = href.split('?')[0] + '?v=20261214c';
+    const url = href.split('?')[0] + '?v=20261214d';
     if (!cache[url]) {
       cache[url] = fetch(url, { cache: 'force-cache' })
         .then(r => { if (!r.ok) throw new Error(r.status); return r.text(); })
@@ -44,6 +44,9 @@
     img.replaceWith(g);
     const lb = g.querySelector('.lb');
     const lbSize = lb ? num(lb, 'font-size') || 11 : 11;
+    const gul = g.querySelector('.gul');
+    const gulSize = gul ? num(gul, 'font-size') || 8.5 : 8.5;
+    const GU_AT = 2; // 이 배율 이상 확대하면 광역시 구·군 경계와 이름을 보여줌
 
     // 이름 글자가 없는 검정 점(오프라인 샵)은 확대했을 때만 이름을 보여줌 (<title>의 ' · ' 앞부분)
     const LABEL_AT = 2.5;
@@ -94,6 +97,8 @@
       });
       if (lb) lb.setAttribute('font-size', lbSize / z);
       svg.classList.toggle('zl-on', z >= LABEL_AT);
+      if (gul) gul.setAttribute('font-size', gulSize / z);
+      svg.classList.toggle('gu-on', z >= GU_AT);
     }
 
     // 전체 보기 버튼과 지역 이름

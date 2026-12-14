@@ -132,3 +132,5 @@ td.ch{font-size:13px;line-height:20px}
 .map .mapbar{position:relative;z-index:1}
 .map svg .zl{display:none;pointer-events:none;paint-order:stroke;stroke-linejoin:round}
 .map svg.zl-on .zl{display:inline}
+.map .mapbase .gu,.map .mapbase .gul{display:none;pointer-events:none}
+.map svg.gu-on .mapbase .gu,.map svg.gu-on .mapbase .gul{display:inline}
