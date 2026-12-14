@@ -94,3 +94,24 @@ table.crew td:nth-child(1),table.crew td:nth-child(3),table.crew td:nth-child(4)
 .tag{display:inline-block;margin-left:4px;padding:0 6px;border:1px solid var(--accent);color:#8a6a35;font-size:12px;line-height:16px}
 td.ch{font-size:13px;line-height:20px}
 @media (max-width:900px){table.crew th:nth-child(4),table.crew td:nth-child(4),table.crew th:nth-child(1),table.crew td:nth-child(1){display:none}}
+/* 지도 + 아코디언 (거래처 구성) */
+.map{max-width:400px;margin:8px auto 0}
+.map svg{display:block;width:100%;overflow:visible;font-family:inherit;letter-spacing:-.2px}
+.acc{margin-top:24px;border-top:1px solid var(--fg)}
+.acc details{border-bottom:1px solid var(--line)}
+.acc summary{display:grid;grid-template-columns:12px minmax(0,1fr) auto 16px;gap:12px;align-items:center;padding:14px 0;cursor:pointer;list-style:none}
+.acc summary::-webkit-details-marker{display:none}
+.acc summary::after{content:"+";color:var(--muted);text-align:right;font-size:16px}
+.acc details[open] summary::after{content:"\2212"}
+.acc summary .t{font-size:15px;line-height:22px}
+.acc summary .c{font-size:13px;line-height:18px;color:var(--muted);font-variant-numeric:tabular-nums}
+.acc .dot{width:10px;height:10px;border-radius:50%;justify-self:center}
+.acc .dot.sq{border-radius:0}
+.acc .bd{padding:0 0 16px 24px}
+.acc .g{margin:14px 0 2px;font-size:12px;line-height:16px;color:var(--muted)}
+.acc .g:first-child{margin-top:0}
+.acc ul{list-style:none;margin:0;padding:0}
+.acc li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;padding:8px 0;border-top:1px solid var(--line);font-size:14px;line-height:21px}
+.acc li:first-child{border-top:0}
+.acc li .p{font-size:13px;color:var(--muted);text-align:right}
+.acc .bd .note{margin-top:10px}
