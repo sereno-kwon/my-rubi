@@ -115,3 +115,20 @@ td.ch{font-size:13px;line-height:20px}
 .acc li:first-child{border-top:0}
 .acc li .p{font-size:13px;color:var(--muted);text-align:right}
 .acc .bd .note{margin-top:10px}
+/* 지도 확대 (map.js) */
+.map.zoomable{position:relative}
+.map .mapbar{display:flex;justify-content:space-between;align-items:center;min-height:28px;margin-bottom:4px;visibility:hidden}
+.map.zoomed .mapbar{visibility:visible}
+.map .mapbar .nm{font-size:13px;line-height:18px;color:var(--muted)}
+.map .mapbar button{font:inherit;font-size:13px;line-height:18px;padding:4px 10px;border:1px solid var(--line);background:#fff;color:var(--fg);cursor:pointer}
+.map .mapbar button:hover{border-color:var(--fg)}
+.map svg{touch-action:manipulation}
+.map .mapbase path{vector-effect:non-scaling-stroke}
+.map .mapbase .rg path{cursor:zoom-in;transition:fill .15s}
+.map .mapbase .rg path:hover{fill:#e4e4e8}
+.map .mapbase .rg path.on{fill:#dedee3;cursor:zoom-out}
+.map .mapbase .lb{pointer-events:none}
+.map.zoomable svg{overflow:hidden}
+.map .mapbar{position:relative;z-index:1}
+.map svg .zl{display:none;pointer-events:none;paint-order:stroke;stroke-linejoin:round}
+.map svg.zl-on .zl{display:inline}

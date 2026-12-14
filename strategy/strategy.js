@@ -36,6 +36,7 @@
       if (j.title) { document.title = j.title + ' · My Rubi'; document.getElementById('tocTitle').textContent = j.title; }
       main.innerHTML = j.html || '';
       buildToc();
+      if (window.MRMap) MRMap.enhance(main);
       if (location.hash) { const t = document.getElementById(location.hash.slice(1)); if (t) t.scrollIntoView(); }
     } catch (err) {
       const deploy = /unknown action/.test(err.message);
