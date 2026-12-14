@@ -79,6 +79,7 @@ window.MYRUBI_APPS = [
   { id: 's-quoc', folder: 'strategy', title: 'QUOC', icon: 'note', tint: 'paper', kind: 'frame', url: '/strategy/quoc/', note: 'QUOC 2027 플랜: 아젠다, 소비자가, 프리오더, 분기별 일정' },
   { id: 's-parlee-aptos', folder: 'strategy', title: '팔리 APTOS', icon: 'note', tint: 'paper', kind: 'frame', url: '/strategy/parlee-aptos/', note: 'Aptos 딜러 키트 한글판 PDF, 출시 일정과 가격 요약' },
   { id: 's-yohemite', folder: 'strategy', title: '요헤미티', icon: 'note', tint: 'paper', kind: 'frame', url: '/strategy/yohemite/', note: '요헤미티 2027 플랜: 매출 목표 4억, 온라인 거래처 5곳 확정, 프로그램, 분기별 일정, 본사 제안' },
+  { id: 's-partner-crew', folder: 'strategy', title: '파트너크루', icon: 'note', tint: 'paper', kind: 'frame', url: '/strategy/partner-crew/', note: '루비서플라이 파트너크루 47곳: 지역별 집계, 크루 리스트(할인코드·크루장·채널), 12월 만료' },
   { id: 's-mks', folder: 'strategy', title: 'MKS', icon: 'note', tint: 'paper', kind: 'frame', url: '/strategy/mks/', note: 'MKS 2027 플랜: 질문들' },
   { id: 's-atb-market', folder: 'strategy', title: 'ATB 시장', icon: 'note', tint: 'paper', kind: 'frame', url: '/strategy/atb-market/', note: '국내 ATB 시장: 매장, 프레임 가격대, 루비의 자리' },
 

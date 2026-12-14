@@ -85,3 +85,12 @@ tr.up td{background:var(--surface)}
 .state{padding:48px 0;color:var(--muted)}
 .state h2{border:0;padding:0;margin:0 0 8px;font-size:18px;line-height:24px}
 
+/* 파트너크루 리스트 (2026-12-14) */
+table.crew{font-size:14px;line-height:21px}
+table.crew th:nth-child(1){width:76px}table.crew th:nth-child(3){width:56px}table.crew th:nth-child(4){width:84px}table.crew th:nth-child(5){width:128px}table.crew th:nth-child(6){width:150px}
+table.crew td:nth-child(1),table.crew td:nth-child(3),table.crew td:nth-child(4){white-space:nowrap}
+.mu{color:var(--muted)}
+.sub{display:block;font-size:12px;line-height:16px;color:var(--muted);white-space:nowrap}
+.tag{display:inline-block;margin-left:4px;padding:0 6px;border:1px solid var(--accent);color:#8a6a35;font-size:12px;line-height:16px}
+td.ch{font-size:13px;line-height:20px}
+@media (max-width:900px){table.crew th:nth-child(4),table.crew td:nth-child(4),table.crew th:nth-child(1),table.crew td:nth-child(1){display:none}}
