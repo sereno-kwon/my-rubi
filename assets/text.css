@@ -337,6 +337,16 @@ body.panel-open{overflow:hidden}
 .pj-meta{margin:12px 0 0;font-size:14px;line-height:20px;color:var(--muted)}
 .pj-meta .dot{font-style:normal;color:var(--faint);margin:0 8px}
 .pj-desc{margin:16px 0 0;font-size:15px;line-height:24px;white-space:pre-wrap;max-width:720px;word-break:keep-all}
+.pj-acc{margin:16px 0 0;max-width:720px;border-top:1px solid var(--line)}
+.pj-acc details{border-bottom:1px solid var(--line)}
+.pj-acc summary{display:flex;align-items:baseline;gap:12px;padding:12px 0;font-size:15px;line-height:24px;list-style:none;cursor:pointer;word-break:keep-all}
+.pj-acc summary::-webkit-details-marker{display:none}
+.pj-acc summary::after{content:'+';margin-left:auto;font-size:15px;line-height:24px;color:var(--muted)}
+.pj-acc details[open]>summary::after{content:'−'}
+.pj-acc summary:hover::after{color:var(--fg)}
+.pj-acc-b{padding:0 0 16px;font-size:14px;line-height:22px;color:var(--fg);white-space:pre-wrap;word-break:keep-all}
+.pj-hint{display:block;margin-top:6px;font-size:12px;line-height:16px;color:var(--faint)}
+.pj-hint b{font-weight:400;color:var(--muted)}
 .pj-files{margin:12px 0 0;max-width:720px}
 .pj-files.over{outline:1px dashed var(--fg);outline-offset:6px}
 .pj-files .lb{display:block;font-size:12px;line-height:16px;color:var(--faint)}
