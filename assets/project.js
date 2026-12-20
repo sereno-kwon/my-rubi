@@ -74,6 +74,27 @@ const busy = () => D().busy;
 const run = (op, d, kind) => C().run(op, d, kind);
 
 // ─────────── 화면 ───────────
+/**
+ * 설명 (2026-12-20 접는 칸 추가): '## 제목' 줄부터 다음 '## ' 줄 전까지를 접고 펴는 칸 하나로 보여줌.
+ * 첫 '## ' 줄 앞의 글은 지금처럼 본문으로. 칸은 처음엔 접혀 있고, 펼친 칸은 다시 그려도 그대로 둠.
+ */
+const descOpen = new Set();  // '프로젝트ID:칸 번호'
+function descHtml(p) {
+  const intro = [], secs = [];
+  let cur = null;
+  String(p.desc || '').split('\n').forEach(l => {
+    const m = l.match(/^##\s+(.+)$/);
+    if (m) { cur = { t: m[1].trim(), b: [] }; secs.push(cur); } else (cur ? cur.b : intro).push(l);
+  });
+  const txt = a => a.join('\n').replace(/^\s*\n/, '').replace(/\s+$/, '');
+  const i = txt(intro);
+  let h = i ? `<p class="pj-desc">${esc(i)}</p>` : '';
+  if (secs.length) h += `<div class="pj-acc">${secs.map((s, n) => {
+    const b = txt(s.b);
+    return `<details data-dsec="${esc(p.id)}:${n}"${descOpen.has(p.id + ':' + n) ? ' open' : ''}><summary>${esc(s.t)}</summary>${b ? `<div class="pj-acc-b">${esc(b)}</div>` : ''}</details>`;
+  }).join('')}</div>`;
+  return h;
+}
 function syncHash() {
   if (!host) return;
   try { history.replaceState(null, '', '#project' + (pid ? '/' + encodeURIComponent(pid) : '')); } catch (e) {}
@@ -155,7 +176,7 @@ function detailHtml(p) {
     <button class="pj-back" data-back><span aria-hidden="true">←</span> 프로젝트 목록</button>
     <div class="pj-ttl"><h2>${esc(p.name)}</h2>${editProj ? '' : '<button class="pj-btn" data-pedit>고치기</button>'}</div>
     <p class="pj-meta">${meta}</p>
-    ${p.desc && !editProj ? `<p class="pj-desc">${esc(p.desc)}</p>` : ''}
+    ${p.desc && !editProj ? descHtml(p) : ''}
     ${editProj ? '' : filesHtml(p)}
     <span class="ck-bar pj-bar" aria-hidden="true"><i style="width:${s.pct}%"></i></span>
   </div>`;
@@ -165,7 +186,7 @@ function detailHtml(p) {
     <div class="wide pj-lead"><span>책임자 <small>여러 명 고를 수 있음</small></span>${pickHtml(editLeads, 'data-lpick')}</div>
     <label><span>마감일</span><input type="date" name="due" value="${esc(p.due)}"></label>
     <label><span>상태</span><select name="status">${STATUS_ORDER.map(k => `<option value="${k}"${p.status === k ? ' selected' : ''}>${STATUS[k]}</option>`).join('')}</select></label>
-    <label class="wide"><span>설명</span><textarea name="desc" rows="5" maxlength="2000" placeholder="이 프로젝트가 무엇이고 왜 하는지">${esc(p.desc)}</textarea></label>
+    <label class="wide"><span>설명</span><textarea name="desc" rows="5" maxlength="2000" placeholder="이 프로젝트가 무엇이고 왜 하는지&#10;&#10;## 로 시작하는 줄은 접고 펴는 칸의 제목이 됩니다">${esc(p.desc)}</textarea><small class="pj-hint">줄 맨 앞에 <b>## 제목</b>을 쓰면 그 아래 글이 다음 ## 줄까지 한 칸으로 접힙니다 · 2000자까지</small></label>
     <div class="pj-fbtn"><button type="submit" class="pri">저장</button><button type="button" data-pcancel>취소</button><button type="button" class="danger" data-pdel>프로젝트 지우기</button></div>
   </form>` : '';
 
@@ -435,6 +456,8 @@ function bind() {
   document.addEventListener('input', e => { if (host && host.contains(e.target) && e.target.closest('.pj-addf') && e.target.name === 'text') draft = e.target.value; });
   document.addEventListener('keydown', e => { if (host && host.contains(e.target)) onKey(e); }, true);
   document.addEventListener('contextmenu', e => { if (host && host.contains(e.target)) onContext(e); });
+  // 설명 접는 칸: 펼침 상태를 기억 (toggle 은 거품이 안 올라와서 capture 로 받음)
+  document.addEventListener('toggle', e => { const d = e.target; if (host && host.contains(d) && d.dataset && d.dataset.dsec) d.open ? descOpen.add(d.dataset.dsec) : descOpen.delete(d.dataset.dsec); }, true);
   // 이미지 칸에 파일을 끌어다 놓기
   document.addEventListener('dragover', e => { const z = host && host.contains(e.target) && e.target.closest('[data-idrop],[data-fdrop]'); if (z && e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) { e.preventDefault(); z.classList.add('over'); } });
   document.addEventListener('dragleave', e => { const z = host && host.contains(e.target) && e.target.closest('[data-idrop],[data-fdrop]'); if (z && !z.contains(e.relatedTarget)) z.classList.remove('over'); });
