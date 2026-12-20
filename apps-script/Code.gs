@@ -125,7 +125,7 @@ const PROJ_IMG_FOLDER = '프로젝트 이미지';   // Index 스프레드시트�
 const PROJ_IMG_MAX = 40;                      // 프로젝트 하나에 올릴 수 있는 이미지 수
 const PROJ_IMG_BYTES = 20 * 1024 * 1024;      // 원본 한 장 최대 크기
 const PROJ_FILE_MAX = 30;                     // 프로젝트 하나에 올릴 수 있는 파일 수 (이미지와 같은 프로젝트 폴더에 저장)
-const PROJ_FILE_BYTES = 20 * 1024 * 1024;     // 파일 하나 최대 크기
+const PROJ_FILE_BYTES = 200 * 1024 * 1024;    // 파일 하나 최대 크기 (브라우저가 8MB씩 나눠 보내고, 드라이브 이어 올리기로 붙임)
 const PROJ_STATUS = ['active', 'hold', 'done'];
 
 // 고객 갤러리 (갤러리 탭): 한 줄 = 사진 한 장. 고객관리 건(cid)에 붙음
@@ -232,6 +232,11 @@ function doPost(e) {
   // 아코디언 AI 생성은 웹 검색으로 30초~2분 걸리므로 스크립트 잠금을 잡지 않음 (다른 직원의 저장을 막지 않게)
   let pre = null;
   try { pre = JSON.parse((e.postData && e.postData.contents) || '{}'); } catch (x) {}
+  // 파일 조각 올리기는 드라이브로 바로 보내므로 잠금 없이 (시트는 건드리지 않음)
+  if (pre && pre.action === 'projfile' && (pre.op === 'start' || pre.op === 'chunk')) {
+    try { const user = auth_(pre.s); return json_({ ok: true, ...projFileUpload_(pre, user) }); }
+    catch (err) { return json_({ ok: false, error: errMsg_(err) }); }
+  }
   if (pre && pre.action === 'accGen') {
     try { const user = auth_(pre.s); return json_({ ok: true, ...accGen_(pre, user) }); }
     catch (err) { return json_({ ok: false, error: errMsg_(err) }); }
@@ -820,8 +825,19 @@ function saveProjFile_(b, user) {
   const op = String(b.op || '');
   let saved = '';
 
-  if (op === 'add') {
+  if (op === 'add' && b.fid) {
+    // 조각으로 다 올린 파일을 목록에 붙임. 이 프로젝트 폴더에 있는 파일만 받음
     if (list.length >= PROJ_FILE_MAX) throw new Error(`파일은 프로젝트마다 ${PROJ_FILE_MAX}개까지입니다`);
+    const file = DriveApp.getFileById(String(b.fid));
+    const folderId = projImgFolder_(p).getId();
+    let inFolder = false; const ps = file.getParents(); while (ps.hasNext()) if (ps.next().getId() === folderId) inFolder = true;
+    if (!inFolder) throw new Error('올린 파일을 찾지 못했습니다');
+    const f = { id: file.getId(), name: file.getName(), mime: file.getMimeType() || 'application/octet-stream', size: file.getSize(), by: user.name || user.email, at: now_() };
+    if (!list.some(x => x.id === f.id)) list.push(f);
+    saved = f.id;
+  } else if (op === 'add') {
+    if (list.length >= PROJ_FILE_MAX) throw new Error(`파일은 프로젝트마다 ${PROJ_FILE_MAX}개까지입니다`);
+    if (String(b.data || '').length > 28 * 1024 * 1024) throw new Error('큰 파일은 새로 고침한 뒤 다시 올려 주세요');
     const name = String(b.name || 'file').replace(/[\\/]/g, ' ').slice(0, 120);
     const mime = /^[\w.+-]+\/[\w.+-]+$/.test(String(b.mime || '')) ? String(b.mime) : 'application/octet-stream';
     const bytes = Utilities.base64Decode(String(b.data || '').replace(/^data:[^,]*,/, ''));
@@ -842,15 +858,59 @@ function saveProjFile_(b, user) {
   return saved;
 }
 
-/** GET action=projfile&project=ID&fid=ID → 내려받을 파일 (data URL) */
+/** 조각 올리기 (잠금 없이). op=start → 드라이브 이어 올리기 주소 / op=chunk → 8MB 조각 하나를 붙임, 끝나면 파일 ID */
+function projFileUpload_(b, user) {
+  if (b.op === 'start') {
+    const p = projectRows_().find(x => x.id === String(b.project || ''));
+    if (!p) throw new Error('프로젝트를 찾지 못했습니다. 새로 고침해 주세요');
+    if (projImgList_(p.files).length >= PROJ_FILE_MAX) throw new Error(`파일은 프로젝트마다 ${PROJ_FILE_MAX}개까지입니다`);
+    const size = Number(b.size) || 0;
+    if (size <= 0) throw new Error('파일이 비어 있습니다');
+    if (size > PROJ_FILE_BYTES) throw new Error(`파일 하나는 ${PROJ_FILE_BYTES / 1048576}MB까지 올릴 수 있습니다`);
+    const name = String(b.name || 'file').replace(/[\\/]/g, ' ').slice(0, 120);
+    const mime = /^[\w.+-]+\/[\w.+-]+$/.test(String(b.mime || '')) ? String(b.mime) : 'application/octet-stream';
+    const r = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true', {
+      method: 'post', contentType: 'application/json; charset=UTF-8', muteHttpExceptions: true,
+      headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), 'X-Upload-Content-Type': mime, 'X-Upload-Content-Length': String(size) },
+      payload: JSON.stringify({ name, mimeType: mime, parents: [projImgFolder_(p).getId()] }),
+    });
+    const h = r.getAllHeaders(); const loc = h.Location || h.location;
+    if (r.getResponseCode() !== 200 || !loc) throw new Error('드라이브에 올리기를 시작하지 못했습니다 (' + r.getResponseCode() + ')');
+    return { upload: loc };
+  }
+  if (b.op === 'chunk') {
+    const url = String(b.upload || '');
+    if (url.indexOf('https://www.googleapis.com/upload/drive/') !== 0) throw new Error('올리기 주소가 잘못되었습니다');
+    const bytes = Utilities.base64Decode(String(b.data || ''));
+    const start = Number(b.offset) || 0, total = Number(b.total) || 0;
+    if (!bytes.length || !total) throw new Error('조각이 비어 있습니다');
+    const r = UrlFetchApp.fetch(url, {
+      method: 'put', contentType: 'application/octet-stream', payload: bytes, muteHttpExceptions: true,
+      headers: { 'Content-Range': `bytes ${start}-${start + bytes.length - 1}/${total}` },
+    });
+    const code = r.getResponseCode();
+    if (code === 308) return { done: false };
+    if (code === 200 || code === 201) return { done: true, fid: JSON.parse(r.getContentText()).id };
+    throw new Error('조각을 올리지 못했습니다 (' + code + ')');
+  }
+  throw new Error('unknown op');
+}
+
+/** GET action=projfile&project=ID&fid=ID&offset=N → 파일의 N번째 바이트부터 8MB (base64). 큰 파일은 브라우저가 여러 번 불러 붙임 */
 function readProjFile_(q) {
   const p = projectRows_().find(x => x.id === String(q.project || ''));
   if (!p) throw new Error('프로젝트를 찾지 못했습니다');
   const f = projImgList_(p.files).find(x => x.id === String(q.fid || ''));
   if (!f) throw new Error('파일을 찾지 못했습니다');
-  const bl = DriveApp.getFileById(f.id).getBlob();
-  const mime = f.mime || bl.getContentType() || 'application/octet-stream';
-  return { file: { id: f.id, name: f.name, mime, url: `data:${mime};base64,` + Utilities.base64Encode(bl.getBytes()) } };
+  const CH = 8 * 1024 * 1024;
+  const size = Number(f.size) || DriveApp.getFileById(f.id).getSize();
+  const start = Math.max(0, Number(q.offset) || 0);
+  const end = Math.min(size, start + CH) - 1;
+  const r = UrlFetchApp.fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(f.id)}?alt=media&supportsAllDrives=true`, {
+    muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), Range: `bytes=${start}-${end}` },
+  });
+  if (r.getResponseCode() !== 206 && r.getResponseCode() !== 200) throw new Error('파일을 읽지 못했습니다 (' + r.getResponseCode() + ')');
+  return { file: { id: f.id, name: f.name, mime: f.mime || 'application/octet-stream', size, offset: start, data: Utilities.base64Encode(r.getBlob().getBytes()) } };
 }
 
 /** 편집기에서 한 번 실행해 드라이브 권한을 승인하고 폴더를 만들어 둠 */

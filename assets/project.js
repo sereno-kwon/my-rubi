@@ -48,7 +48,8 @@ const IMG_MAX = 20 * 1024 * 1024;
 // 파일 (2026-12-20 메모 자리에 넣음). PDF·엑셀 등 어떤 형식이든, 같은 드라이브 폴더에 저장
 let fileBusy = '';
 let fileMsg = '';
-const FILE_MAX = 20 * 1024 * 1024;
+const FILE_MAX = 200 * 1024 * 1024;
+const FILE_CHUNK = 8 * 1024 * 1024;  // 조각 크기 (256KB 배수여야 드라이브가 받음)
 const ui = Object.assign({ filter: {}, pick: {} }, (() => { try { return JSON.parse(ls.get(K_UI)) || {}; } catch (e) { return {}; } })());
 const saveUi = () => ls.set(K_UI, JSON.stringify(ui));
 
@@ -205,7 +206,7 @@ function filesHtml(p) {
     ${list.length ? `<ul>${rows}</ul>` : ''}
     <div class="pj-fup">
       <label class="pj-btn${fileBusy ? ' off' : ''}">파일 올리기<input type="file" name="fup" multiple hidden${fileBusy ? ' disabled' : ''}></label>
-      ${fileBusy ? `<span class="st">${esc(fileBusy)}</span>` : fileMsg ? `<span class="st err">${esc(fileMsg)}</span>` : `<span class="st">${list.length ? '' : 'PDF, 엑셀, 문서 등. '}여기로 끌어다 놓아도 올라갑니다 · 하나에 20MB까지</span>`}
+      ${fileBusy ? `<span class="st">${esc(fileBusy)}</span>` : fileMsg ? `<span class="st err">${esc(fileMsg)}</span>` : `<span class="st">${list.length ? '' : 'PDF, 엑셀, 문서 등. '}여기로 끌어다 놓아도 올라갑니다 · 하나에 200MB까지</span>`}
     </div>
   </div>`;
 }
@@ -217,14 +218,25 @@ async function fileUpload(files) {
   fileMsg = '';
   let n = 0;
   for (const f of list) {
-    if (f.size > FILE_MAX) { fileMsg = `${f.name}: 파일 하나는 20MB까지 올릴 수 있습니다`; continue; }
-    fileBusy = `올리는 중 ${n + 1}/${list.length} · ${f.name}`; render();
+    if (f.size > FILE_MAX) { fileMsg = `${f.name}: 파일 하나는 200MB까지 올릴 수 있습니다`; continue; }
+    if (!f.size) { fileMsg = `${f.name}: 빈 파일입니다`; continue; }
+    const head = `올리는 중 ${n + 1}/${list.length} · ${f.name}`;
+    fileBusy = head; render();
     try {
-      const data = await readUrl(f);
-      C().apply(await window.MR.post({ action: 'projfile', op: 'add', project: p.id, name: f.name, mime: f.type || 'application/octet-stream', data }));
+      const mime = f.type || 'application/octet-stream';
+      const st = await window.MR.post({ action: 'projfile', op: 'start', project: p.id, name: f.name, mime, size: f.size });
+      let fid = '';
+      for (let off = 0; off < f.size; off += FILE_CHUNK) {
+        if (f.size > FILE_CHUNK) { fileBusy = `${head} · ${Math.round(off / f.size * 100)}%`; render(); }
+        const data = (await readUrl(f.slice(off, off + FILE_CHUNK))).replace(/^data:[^,]*,/, '');
+        const r = await window.MR.post({ action: 'projfile', op: 'chunk', upload: st.upload, offset: off, total: f.size, data });
+        if (r.done) fid = r.fid;
+      }
+      if (!fid) throw new Error('드라이브에서 파일을 받지 못했습니다');
+      C().apply(await window.MR.post({ action: 'projfile', op: 'add', project: p.id, fid }));
       n++;
     } catch (e) {
-      fileMsg = /unknown action/.test(e.message) ? 'Apps Script를 새 버전으로 배포해야 파일을 올릴 수 있습니다' : `${f.name}: 올리지 못했습니다. ${e.message}`;
+      fileMsg = /unknown (action|op)/.test(e.message) ? 'Apps Script를 새 버전으로 배포해야 파일을 올릴 수 있습니다' : `${f.name}: 올리지 못했습니다. ${e.message}`;
       break;
     }
   }
@@ -244,8 +256,19 @@ async function fileGet(fid) {
   const f = (p.files || []).find(x => x.id === fid); if (!f) return;
   fileBusy = `${f.name} 받는 중`; fileMsg = ''; render();
   try {
-    const j = await window.MR.get({ action: 'projfile', project: p.id, fid });
-    const blob = await (await fetch(j.file.url)).blob();
+    // 8MB씩 받아 붙임
+    const parts = []; let off = 0, size = 1, mime = f.mime || 'application/octet-stream';
+    while (off < size) {
+      const j = await window.MR.get({ action: 'projfile', project: p.id, fid, offset: off });
+      if (j.file.url) { parts.push(await (await fetch(j.file.url)).blob()); break; }  // 예전 Code.gs
+      size = j.file.size; mime = j.file.mime || mime;
+      const bin = atob(j.file.data), u8 = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      if (!u8.length) break;
+      parts.push(u8); off += u8.length;
+      if (size > FILE_CHUNK) { fileBusy = `${f.name} 받는 중 · ${Math.round(off / size * 100)}%`; render(); }
+    }
+    const blob = new Blob(parts, { type: mime });
     const u = URL.createObjectURL(blob);
     const a = document.createElement('a'); a.href = u; a.download = f.name; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(u), 60000);
