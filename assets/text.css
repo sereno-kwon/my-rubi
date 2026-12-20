@@ -337,8 +337,20 @@ body.panel-open{overflow:hidden}
 .pj-meta{margin:12px 0 0;font-size:14px;line-height:20px;color:var(--muted)}
 .pj-meta .dot{font-style:normal;color:var(--faint);margin:0 8px}
 .pj-desc{margin:16px 0 0;font-size:15px;line-height:24px;white-space:pre-wrap;max-width:720px;word-break:keep-all}
-.pj-memo{margin:12px 0 0;font-size:14px;line-height:22px;white-space:pre-wrap;max-width:720px;color:var(--muted)}
-.pj-memo .lb{display:inline-block;margin-right:8px;font-size:12px;color:var(--faint)}
+.pj-files{margin:12px 0 0;max-width:720px}
+.pj-files.over{outline:1px dashed var(--fg);outline-offset:6px}
+.pj-files .lb{display:block;font-size:12px;line-height:16px;color:var(--faint)}
+.pj-files ul{list-style:none;margin:4px 0 0;padding:0}
+.pj-file{display:flex;align-items:baseline;gap:12px;padding:4px 0;border-bottom:1px solid var(--line);min-width:0}
+.pj-file .nm{flex:0 1 auto;min-width:0;padding:0;border:0;background:none;font-size:14px;line-height:22px;color:var(--fg);text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.pj-file .nm:hover{text-decoration:underline}
+.pj-file .by{flex:1 0 auto;font-size:12px;line-height:16px;color:var(--faint);white-space:nowrap}
+.pj-file .x{padding:0;border:0;background:none;font-size:12px;line-height:16px;color:var(--faint);cursor:pointer}
+.pj-file .x:hover:not(:disabled){color:var(--danger)}
+.pj-file .x:disabled{opacity:.35}
+.pj-fup{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-top:8px}
+.pj-fup .st{font-size:12px;line-height:16px;color:var(--faint)}
+.pj-fup .st.err{color:var(--danger)}
 .pj-lead{display:flex;flex-direction:column;gap:6px;font-size:12px;line-height:16px;color:var(--muted)}
 .pj-lead small{font-size:12px;color:var(--faint);margin-left:4px}
 .pj-form .pj-lead{grid-column:1/-1}
@@ -651,3 +663,5 @@ body.locked .top,body.locked .wrap,body.locked .panel{display:none}
 @media (prefers-reduced-motion:reduce){
   *{animation:none!important;transition:none!important}
 }
+.pj-fup label.pj-btn{display:inline-flex;align-items:center;cursor:pointer}
+.pj-fup label.pj-btn.off{opacity:.4;pointer-events:none}

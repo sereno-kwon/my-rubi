@@ -118,11 +118,14 @@ const CHECK_REPEATS = ['daily', 'weekly', 'once'];
 
 // 프로젝트 탭 컬럼. 책임자는 여러 명(쉼표). desc(설명)·images(이미지)는 2026-11-15 에 뒤에 덧붙임 (예전 시트도 처음 쓸 때 머리글이 채워짐)
 // images: 구글 드라이브 '프로젝트 이미지' 폴더에 올린 파일 목록 JSON [{ id 원본, tid 미리보기, name, by, at }]
-const PROJ_COLS = ['id', 'name', 'lead', 'due', 'status', 'memo', 'order', 'author', 'email', 'createdAt', 'updatedAt', 'desc', 'images'];
-const PROJ_HEADERS = ['ID', '프로젝트', '책임자(여러 명은 쉼표)', '마감일', '상태(active/hold/done)', '메모', '순서', '작성자', '이메일', '작성일시', '수정일시', '설명', '이미지(JSON)'];
+// files: 2026-12-20 메모 대신 넣은 첨부 파일 목록 JSON [{ id, name, mime, size, by, at }]. 메모 열은 예전 내용 보존용으로 남겨 두고 화면에서는 쓰지 않음
+const PROJ_COLS = ['id', 'name', 'lead', 'due', 'status', 'memo', 'order', 'author', 'email', 'createdAt', 'updatedAt', 'desc', 'images', 'files'];
+const PROJ_HEADERS = ['ID', '프로젝트', '책임자(여러 명은 쉼표)', '마감일', '상태(active/hold/done)', '메모', '순서', '작성자', '이메일', '작성일시', '수정일시', '설명', '이미지(JSON)', '파일(JSON)'];
 const PROJ_IMG_FOLDER = '프로젝트 이미지';   // Index 스프레드시트와 같은 폴더 안에 자동으로 만듦
 const PROJ_IMG_MAX = 40;                      // 프로젝트 하나에 올릴 수 있는 이미지 수
 const PROJ_IMG_BYTES = 20 * 1024 * 1024;      // 원본 한 장 최대 크기
+const PROJ_FILE_MAX = 30;                     // 프로젝트 하나에 올릴 수 있는 파일 수 (이미지와 같은 프로젝트 폴더에 저장)
+const PROJ_FILE_BYTES = 20 * 1024 * 1024;     // 파일 하나 최대 크기
 const PROJ_STATUS = ['active', 'hold', 'done'];
 
 // 고객 갤러리 (갤러리 탭): 한 줄 = 사진 한 장. 고객관리 건(cid)에 붙음
@@ -216,6 +219,7 @@ function doGet(e) {
       case 'strategy': return json_({ ok: true, ...strategyData_(user, p.b) });
       case 'geoprivate': return json_({ ok: true, models: privateGeo_() });
       case 'projimg':  return json_({ ok: true, ...readProjImg_(p) });
+      case 'projfile': return json_({ ok: true, ...readProjFile_(p) });
       case 'gallery':  return json_({ ok: true, ...readGallery_(p) });
       default:         return json_({ ok: false, error: 'unknown action' });
     }
@@ -251,6 +255,7 @@ function doPost(e) {
       case 'report':   return json_({ ok: true, ...saveReport_(body, user) });
       case 'garage':   return json_({ ok: true, ...saveGarage_(body, user) });
       case 'projimg':  { const saved = saveProjImg_(body, user) || ''; return json_({ ok: true, saved, ...checkData_(user) }); }
+      case 'projfile': { const saved = saveProjFile_(body, user) || ''; return json_({ ok: true, saved, ...checkData_(user) }); }
       case 'gallery':  { const saved = saveGallery_(body, user) || ''; return json_({ ok: true, saved, gallery: galList_() }); }
       default:         return json_({ ok: false, error: 'unknown action' });
     }
@@ -658,6 +663,7 @@ function saveProject_(b, user) {
       // 올린 이미지는 드라이브 휴지통으로 (30일 안에는 되살릴 수 있음)
       const ii = PROJ_COLS.indexOf('images');
       projImgList_(sh.getRange(row, ii + 1).getValue()).forEach(projImgTrash_);
+      projImgList_(sh.getRange(row, PROJ_COLS.indexOf('files') + 1).getValue()).forEach(projImgTrash_);
       sh.deleteRow(row);
     }
     // 그 프로젝트의 항목 줄을 아래에서부터 지움
@@ -681,7 +687,7 @@ function saveProject_(b, user) {
   if (!name) throw new Error('프로젝트 이름을 적어 주세요');
 
   if (op === 'add') {
-    const o = { id: 'p' + Utilities.getUuid().slice(0, 7), name, lead, due, status, memo, desc, images: '', order,
+    const o = { id: 'p' + Utilities.getUuid().slice(0, 7), name, lead, due, status, memo, desc, images: '', files: '', order,
       author: who, email: user.email, createdAt: now_(), updatedAt: '' };
     writeRow(sh.getLastRow() + 1, o);
     return o.id;
@@ -794,6 +800,57 @@ function readProjImg_(q) {
     try { thumbs[im.id] = url(im.tid || im.id, 'image/jpeg'); } catch (e) { thumbs[im.id] = ''; }
   });
   return { thumbs };
+}
+
+// ───────────────────────────── 프로젝트 파일 (메모 자리, 2026-12-20) ─────────────────────────────
+// PDF·엑셀·문서 등 어떤 파일이든. 이미지와 같은 '프로젝트 이미지/프로젝트 이름 (ID)' 폴더에 저장, 공유 링크 없이 이 웹앱을 거쳐서만 내려받음
+
+/** op: add / delete. add 는 새 파일 ID를 돌려줌 */
+function saveProjFile_(b, user) {
+  const sh = projectSheet_();
+  const last = sh.getLastRow();
+  if (last < 2) throw new Error('프로젝트를 찾지 못했습니다');
+  const ids = sh.getRange(2, 1, last - 1, 1).getValues().map(r => String(r[0]));
+  const i = ids.indexOf(String(b.project || ''));
+  if (i < 0) throw new Error('프로젝트를 찾지 못했습니다. 새로 고침해 주세요');
+  const row = i + 2;
+  const cur = sh.getRange(row, 1, 1, PROJ_COLS.length).getValues()[0];
+  const p = {}; PROJ_COLS.forEach((k, j) => p[k] = noteCell_(cur[j], k));
+  const list = projImgList_(p.files);
+  const op = String(b.op || '');
+  let saved = '';
+
+  if (op === 'add') {
+    if (list.length >= PROJ_FILE_MAX) throw new Error(`파일은 프로젝트마다 ${PROJ_FILE_MAX}개까지입니다`);
+    const name = String(b.name || 'file').replace(/[\\/]/g, ' ').slice(0, 120);
+    const mime = /^[\w.+-]+\/[\w.+-]+$/.test(String(b.mime || '')) ? String(b.mime) : 'application/octet-stream';
+    const bytes = Utilities.base64Decode(String(b.data || '').replace(/^data:[^,]*,/, ''));
+    if (!bytes.length) throw new Error('파일이 비어 있습니다');
+    if (bytes.length > PROJ_FILE_BYTES) throw new Error('파일 하나는 20MB까지 올릴 수 있습니다');
+    const file = projImgFolder_(p).createFile(Utilities.newBlob(bytes, mime, name));
+    const f = { id: file.getId(), name, mime, size: bytes.length, by: user.name || user.email, at: now_() };
+    list.push(f);
+    saved = f.id;
+  } else if (op === 'delete') {
+    const at = list.findIndex(x => x.id === String(b.fid || ''));
+    if (at >= 0) { projImgTrash_(list[at]); list.splice(at, 1); }
+  } else throw new Error('unknown op');
+
+  const fi = PROJ_COLS.indexOf('files'), ui = PROJ_COLS.indexOf('updatedAt');
+  sh.getRange(row, fi + 1).setNumberFormat('@').setValue(list.length ? JSON.stringify(list) : '');
+  sh.getRange(row, ui + 1).setNumberFormat('@').setValue(now_());
+  return saved;
+}
+
+/** GET action=projfile&project=ID&fid=ID → 내려받을 파일 (data URL) */
+function readProjFile_(q) {
+  const p = projectRows_().find(x => x.id === String(q.project || ''));
+  if (!p) throw new Error('프로젝트를 찾지 못했습니다');
+  const f = projImgList_(p.files).find(x => x.id === String(q.fid || ''));
+  if (!f) throw new Error('파일을 찾지 못했습니다');
+  const bl = DriveApp.getFileById(f.id).getBlob();
+  const mime = f.mime || bl.getContentType() || 'application/octet-stream';
+  return { file: { id: f.id, name: f.name, mime, url: `data:${mime};base64,` + Utilities.base64Encode(bl.getBytes()) } };
 }
 
 /** 편집기에서 한 번 실행해 드라이브 권한을 승인하고 폴더를 만들어 둠 */

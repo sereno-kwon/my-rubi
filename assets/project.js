@@ -45,6 +45,10 @@ let imgMsg = '';
 let viewer = null;         // { id, name, url } 크게 보기
 let repTarget = '';        // 바꾸기 대상 이미지 ID
 const IMG_MAX = 20 * 1024 * 1024;
+// 파일 (2026-12-20 메모 자리에 넣음). PDF·엑셀 등 어떤 형식이든, 같은 드라이브 폴더에 저장
+let fileBusy = '';
+let fileMsg = '';
+const FILE_MAX = 20 * 1024 * 1024;
 const ui = Object.assign({ filter: {}, pick: {} }, (() => { try { return JSON.parse(ls.get(K_UI)) || {}; } catch (e) { return {}; } })());
 const saveUi = () => ls.set(K_UI, JSON.stringify(ui));
 
@@ -151,7 +155,7 @@ function detailHtml(p) {
     <div class="pj-ttl"><h2>${esc(p.name)}</h2>${editProj ? '' : '<button class="pj-btn" data-pedit>고치기</button>'}</div>
     <p class="pj-meta">${meta}</p>
     ${p.desc && !editProj ? `<p class="pj-desc">${esc(p.desc)}</p>` : ''}
-    ${p.memo && !editProj ? `<p class="pj-memo"><span class="lb">메모</span>${esc(p.memo)}</p>` : ''}
+    ${editProj ? '' : filesHtml(p)}
     <span class="ck-bar pj-bar" aria-hidden="true"><i style="width:${s.pct}%"></i></span>
   </div>`;
 
@@ -161,7 +165,6 @@ function detailHtml(p) {
     <label><span>마감일</span><input type="date" name="due" value="${esc(p.due)}"></label>
     <label><span>상태</span><select name="status">${STATUS_ORDER.map(k => `<option value="${k}"${p.status === k ? ' selected' : ''}>${STATUS[k]}</option>`).join('')}</select></label>
     <label class="wide"><span>설명</span><textarea name="desc" rows="5" maxlength="2000" placeholder="이 프로젝트가 무엇이고 왜 하는지">${esc(p.desc)}</textarea></label>
-    <label class="wide"><span>메모</span><textarea name="memo" rows="3" maxlength="1000">${esc(p.memo)}</textarea></label>
     <div class="pj-fbtn"><button type="submit" class="pri">저장</button><button type="button" data-pcancel>취소</button><button type="button" class="danger" data-pdel>프로젝트 지우기</button></div>
   </form>` : '';
 
@@ -185,6 +188,69 @@ function detailHtml(p) {
         ${pickHtml(pick, 'data-pick')}
       </form>
     </section>${finished}`;
+}
+
+// ─────────── 파일 ───────────
+const fmtSize = n => !n ? '' : n < 1024 ? n + 'B' : n < 1048576 ? Math.round(n / 1024) + 'KB' : (n / 1048576).toFixed(1) + 'MB';
+function filesHtml(p) {
+  if (!D().shared) return '';
+  const list = p.files || [];
+  const rows = list.map(f => `<li class="pj-file">
+      <button class="nm" data-fget="${esc(f.id)}" title="내려받기">${esc(f.name)}</button>
+      <span class="by">${esc([fmtSize(f.size), f.by, fmtDay(f.at)].filter(Boolean).join(' · '))}</span>
+      <button class="x" data-fdel="${esc(f.id)}"${fileBusy ? ' disabled' : ''} aria-label="지우기">지우기</button>
+    </li>`).join('');
+  return `<div class="pj-files" data-fdrop>
+    <span class="lb">파일</span>
+    ${list.length ? `<ul>${rows}</ul>` : ''}
+    <div class="pj-fup">
+      <label class="pj-btn${fileBusy ? ' off' : ''}">파일 올리기<input type="file" name="fup" multiple hidden${fileBusy ? ' disabled' : ''}></label>
+      ${fileBusy ? `<span class="st">${esc(fileBusy)}</span>` : fileMsg ? `<span class="st err">${esc(fileMsg)}</span>` : `<span class="st">${list.length ? '' : 'PDF, 엑셀, 문서 등. '}여기로 끌어다 놓아도 올라갑니다 · 하나에 20MB까지</span>`}
+    </div>
+  </div>`;
+}
+
+async function fileUpload(files) {
+  const p = projOf(pid); if (!p || fileBusy) return;
+  const list = Array.from(files || []);
+  if (!list.length) return;
+  fileMsg = '';
+  let n = 0;
+  for (const f of list) {
+    if (f.size > FILE_MAX) { fileMsg = `${f.name}: 파일 하나는 20MB까지 올릴 수 있습니다`; continue; }
+    fileBusy = `올리는 중 ${n + 1}/${list.length} · ${f.name}`; render();
+    try {
+      const data = await readUrl(f);
+      C().apply(await window.MR.post({ action: 'projfile', op: 'add', project: p.id, name: f.name, mime: f.type || 'application/octet-stream', data }));
+      n++;
+    } catch (e) {
+      fileMsg = /unknown action/.test(e.message) ? 'Apps Script를 새 버전으로 배포해야 파일을 올릴 수 있습니다' : `${f.name}: 올리지 못했습니다. ${e.message}`;
+      break;
+    }
+  }
+  fileBusy = ''; render();
+}
+
+async function fileDelete(fid) {
+  const p = projOf(pid); if (!p || fileBusy) return;
+  fileBusy = '지우는 중'; fileMsg = ''; render();
+  try { C().apply(await window.MR.post({ action: 'projfile', op: 'delete', project: p.id, fid })); }
+  catch (e) { fileMsg = '지우지 못했습니다. ' + e.message; }
+  fileBusy = ''; render();
+}
+
+async function fileGet(fid) {
+  const p = projOf(pid); if (!p || fileBusy) return;
+  const f = (p.files || []).find(x => x.id === fid); if (!f) return;
+  fileBusy = `${f.name} 받는 중`; fileMsg = ''; render();
+  try {
+    const j = await window.MR.get({ action: 'projfile', project: p.id, fid });
+    const blob = await (await fetch(j.file.url)).blob();
+    const u = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = u; a.download = f.name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(u), 60000);
+  } catch (e) { fileMsg = /unknown action/.test(e.message) ? 'Apps Script를 새 버전으로 배포해야 파일을 받을 수 있습니다' : '내려받지 못했습니다. ' + e.message; }
+  fileBusy = ''; render();
 }
 
 // ─────────── 이미지 ───────────
@@ -347,17 +413,24 @@ function bind() {
   document.addEventListener('keydown', e => { if (host && host.contains(e.target)) onKey(e); }, true);
   document.addEventListener('contextmenu', e => { if (host && host.contains(e.target)) onContext(e); });
   // 이미지 칸에 파일을 끌어다 놓기
-  document.addEventListener('dragover', e => { const z = host && host.contains(e.target) && e.target.closest('[data-idrop]'); if (z && e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) { e.preventDefault(); z.classList.add('over'); } });
-  document.addEventListener('dragleave', e => { const z = host && host.contains(e.target) && e.target.closest('[data-idrop]'); if (z && !z.contains(e.relatedTarget)) z.classList.remove('over'); });
-  document.addEventListener('drop', e => { const z = host && host.contains(e.target) && e.target.closest('[data-idrop]'); if (!z) return; e.preventDefault(); z.classList.remove('over'); upload(e.dataTransfer.files); });
+  document.addEventListener('dragover', e => { const z = host && host.contains(e.target) && e.target.closest('[data-idrop],[data-fdrop]'); if (z && e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) { e.preventDefault(); z.classList.add('over'); } });
+  document.addEventListener('dragleave', e => { const z = host && host.contains(e.target) && e.target.closest('[data-idrop],[data-fdrop]'); if (z && !z.contains(e.relatedTarget)) z.classList.remove('over'); });
+  document.addEventListener('drop', e => { const z = host && host.contains(e.target) && e.target.closest('[data-idrop],[data-fdrop]'); if (!z) return; e.preventDefault(); z.classList.remove('over'); if (z.hasAttribute('data-fdrop')) fileUpload(e.dataTransfer.files); else upload(e.dataTransfer.files); });
 }
-function go(id) { pid = id || null; editItem = null; editProj = false; draft = ''; localMsg = ''; viewer = null; imgMsg = ''; render(); if (host) host.querySelector('.ck-body').scrollTop = 0; }
+function go(id) { pid = id || null; editItem = null; editProj = false; draft = ''; localMsg = ''; viewer = null; imgMsg = ''; fileMsg = ''; render(); if (host) host.querySelector('.ck-body').scrollTop = 0; }
 
 function onClick(e) {
   const t = e.target;
   const open = t.closest('[data-open]'); if (open) { go(open.dataset.open); return; }
   if (t.closest('[data-vclose]') && !t.closest('figure img') && !t.closest('a')) { viewer = null; render(); return; }
   const iv = t.closest('[data-iview]'); if (iv) { view(iv.dataset.iview); return; }
+  const fg = t.closest('[data-fget]'); if (fg) { fileGet(fg.dataset.fget); return; }
+  const fd = t.closest('[data-fdel]');
+  if (fd) {
+    const p = projOf(pid), x = p && (p.files || []).find(z => z.id === fd.dataset.fdel);
+    if (x && confirm(`“${x.name}” 파일을 지울까요? 드라이브 휴지통으로 옮겨집니다.`)) fileDelete(x.id);
+    return;
+  }
   const ir = t.closest('[data-irep]'); if (ir) { repTarget = ir.dataset.irep; const inp = host.querySelector('input[name=irep]'); if (inp) inp.click(); return; }
   const im = t.closest('[data-imove]'); if (im) { imgOp('move', im.dataset.imove, { dir: +im.dataset.dir }); return; }
   const idl = t.closest('[data-idel]');
@@ -406,7 +479,7 @@ function onClick(e) {
   if (lp) {
     // 고르는 중 다시 그려도 적던 칸이 남게
     const f3 = host.querySelector('.pj-form');
-    const keep = f3 ? ['name', 'due', 'status', 'desc', 'memo'].reduce((o, k) => (o[k] = f3.elements[k].value, o), {}) : null;
+    const keep = f3 ? ['name', 'due', 'status', 'desc'].reduce((o, k) => (o[k] = f3.elements[k].value, o), {}) : null;
     const m = lp.dataset.lpick;
     editLeads = editLeads.includes(m) ? editLeads.filter(x => x !== m) : editLeads.concat(m);
     render();
@@ -420,6 +493,7 @@ function onClick(e) {
 
 function onChange(e) {
   if (e.target.name === 'iup') { upload(e.target.files); return; }
+  if (e.target.name === 'fup') { fileUpload(e.target.files); return; }
   if (e.target.name === 'irep') { const id = repTarget; repTarget = ''; if (id && e.target.files.length) upload(e.target.files, id); return; }
   const cb = e.target.closest('[data-toggle]');
   if (!cb || busy()) return;
@@ -466,7 +540,7 @@ function onSubmit(e) {
     const p = projOf(pid); if (!p) return;
     const name = f.elements.name.value.trim(); if (!name) return;
     editProj = false;
-    run('update', Object.assign({}, p, { name, leads: editLeads.slice(), due: f.elements.due.value, status: f.elements.status.value, desc: f.elements.desc.value, memo: f.elements.memo.value }), 'project');
+    run('update', Object.assign({}, p, { name, leads: editLeads.slice(), due: f.elements.due.value, status: f.elements.status.value, desc: f.elements.desc.value }), 'project');
   }
 }
 
