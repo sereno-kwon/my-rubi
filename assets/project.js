@@ -180,7 +180,7 @@ function detailHtml(p) {
     ? `<p class="pj-alldone">모든 항목을 끝냈습니다.<button class="pj-btn" data-complete>완료로 옮기기</button></p>` : '';
   return `${head}${form}${imagesHtml(p)}${tabs}
     <section class="ck-group">
-      <h2 class="sec-h ko"><span>세부 항목<small>담당 멤버의 체크리스트에도 보입니다${closed ? '. 완료된 프로젝트라 체크리스트에서는 빠져 있습니다' : ''}</small></span><span class="n">${shown.length ? `${shown.filter(done).length}/${shown.length}` : ''}</span></h2>
+      <h2 class="sec-h ko"><span>세부 항목<small>할 일을 적고 담당 멤버를 고르세요</small></span><span class="n">${shown.length ? `${shown.filter(done).length}/${shown.length}` : ''}</span></h2>
       <ol class="ck-rows">${rows}</ol>
       ${!all.length ? '<p class="ck-none">아직 세부 항목이 없습니다. 할 일을 적고 담당을 고른 뒤 Enter를 누르세요.</p>' : ''}
       <form class="ck-add pj-addf" autocomplete="off">
@@ -468,7 +468,7 @@ function onClick(e) {
   if (t.closest('[data-pdel]')) {
     const p = projOf(pid); if (!p) return;
     const n = itemsOf(p.id).length;
-    if (!confirm(`“${p.name}” 프로젝트를 지울까요?${n ? ` 세부 항목 ${n}개도 모든 멤버의 체크리스트에서 함께 지워집니다.` : ''}`)) return;
+    if (!confirm(`“${p.name}” 프로젝트를 지울까요?${n ? ` 세부 항목 ${n}개도 함께 지워집니다.` : ''}`)) return;
     const id = p.id; editProj = false;
     run('delete', { id }, 'project').then(ok => { if (ok) go(null); });
     return;
@@ -606,7 +606,7 @@ function itemMenu(id, x, y) {
     { label: '위로', disabled: i <= 0, act: () => swap(i - 1) },
     { label: '아래로', disabled: i >= sib.length - 1, act: () => swap(i + 1) },
     '-',
-    { label: '지우기', act: () => { if (confirm(`“${it.text}”를 지울까요? 담당 멤버의 체크리스트에서도 사라집니다.`)) run('delete', { id }); } },
+    { label: '지우기', act: () => { if (confirm(`“${it.text}”를 지울까요?`)) run('delete', { id }); } },
   ]);
 }
 

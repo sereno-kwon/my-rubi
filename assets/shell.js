@@ -453,6 +453,8 @@ function openFromUrl() {
   // #checklist/이름 : 그 멤버의 체크리스트 탭으로 바로 열기
   const m = hash.match(/^checklist\/(.+)$/);
   if (m && byId.checklist && chk()) { remember('checklist'); openPanel(byId.checklist); chk().show(m[1]); return; }
+  // 체크리스트 앱을 뺀 뒤 예전 바로가기(#checklist…)는 프로젝트 목록으로
+  if (/^checklist(\/|$)/.test(hash) && !byId.checklist && byId.project) { openProject(null); return; }
   // #project/ID : 그 프로젝트를 바로 열기
   const pm = hash.match(/^project\/(.+)$/);
   if (pm && byId.project && prj()) { openProject(pm[1]); return; }
