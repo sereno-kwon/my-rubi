@@ -6,6 +6,9 @@
 // 갤러리(2026-11-17): 고객 건 상세의 '갤러리' 탭. 출고 자전거 사진을 올리고(원본 + 가로 800px 미리보기, 구글 드라이브),
 //   포털 공개로 둔 사진은 고객이 portal.rubiworkshop.com 에서 보고 원본을 내려받음 (Code.gs 의 gallery 동작)
 // 매주 쓰던 주간 보고 텍스트를 붙여넣으면 고객별로 나눠 단계를 추정하고, 반대로 지금 데이터를 주간 보고 형식으로 뽑아냄
+// 전화번호(2026-12-21): 고객 건마다 전화번호. 고객명은 비워 둘 수 있고(이름을 알려주지 않은 문의) 화면에는 '이름 미확인'으로 보임.
+//   같은 고객은 이름(띄어쓰기 무시)이나 전화번호로 알아봄. 나중에 이름을 알게 되면 같은 번호의 이름 미확인 건에도 한 번에 채움.
+//   마일리지·고객 포털은 이름으로 묶으므로 이름 미확인 건에서는 쓰지 않음
 // 고객 정보는 서버(시트)에만 있음. 이 파일이 올라가는 GitHub 리포지토리는 공개라서 고객 이름을 코드에 적지 않음
 (() => {
 'use strict';
@@ -42,6 +45,35 @@ const stamp = () => { const d = new Date(); return `${ymd(d)} ${pad(d.getHours()
 const fmtDay = s => { const m = String(s || '').match(/^\d{4}-(\d{2})-(\d{2})/); return m ? `${+m[1]}/${+m[2]}` : ''; };
 const won = v => { const n = +String(v || '').replace(/[^\d]/g, ''); if (!n) return ''; return n % 10000 === 0 ? (n / 10000).toLocaleString('ko-KR') + '만원' : n.toLocaleString('ko-KR') + '원'; };
 const normName = s => String(s || '').replace(/\s+/g, '');
+const digits = s => String(s || '').replace(/[^\d]/g, '');
+/** 전화번호를 010-1234-5678 꼴로 (Code.gs 의 crmPhone_ 과 같게). 국제번호(+)나 모르는 꼴은 적은 그대로 */
+function fmtPhone(s) {
+  const raw = String(s || '').replace(/\s+/g, ' ').trim().slice(0, 30);
+  if (!raw || /^\+/.test(raw)) return raw;
+  const d = digits(raw);
+  if (!d) return '';
+  if (d.length === 8 && /^1[5-9]/.test(d)) return d.slice(0, 4) + '-' + d.slice(4);
+  if (/^02/.test(d)) {
+    if (d.length === 9) return '02-' + d.slice(2, 5) + '-' + d.slice(5);
+    if (d.length === 10) return '02-' + d.slice(2, 6) + '-' + d.slice(6);
+  } else if (/^0/.test(d)) {
+    if (d.length === 10) return d.slice(0, 3) + '-' + d.slice(3, 6) + '-' + d.slice(6);
+    if (d.length === 11) return d.slice(0, 3) + '-' + d.slice(3, 7) + '-' + d.slice(7);
+  }
+  return d;
+}
+const NO_NAME = '이름 미확인';
+const NO_NAME_RE = /^(이름\s*미확인|미확인|익명|무명)/;
+const PHONE_RE = /^\+?[\d\s\-().]{8,20}$/;
+const tail4 = p => digits(p).slice(-4);
+/** 화면에 쓸 고객 이름. 이름이 없으면 '이름 미확인' */
+const nameOf = c => (c && c.name) || NO_NAME;
+/** 이름 칸 HTML. 이름이 없으면 흐리게 '이름 미확인' (+ 전화번호 뒷자리) */
+const nameHtml = c => c.name ? esc(c.name) : `<span class="crm-noname">${NO_NAME}</span>`;
+/** 한 사람을 가리키는 키: 이름 → 전화번호 → 건 ID */
+const personKey = c => c.name ? 'n:' + normName(c.name) : digits(c.phone) ? 't:' + digits(c.phone) : 'c:' + c.id;
+/** 같은 고객인지: 이름이 같거나(둘 다 있을 때) 전화번호가 같음 */
+const samePerson = (a, b) => a.id !== b.id && ((a.name && b.name && normName(a.name) === normName(b.name)) || (digits(a.phone).length >= 7 && digits(a.phone) === digits(b.phone)));
 const tierOf = st => { const t = TIERS.find(x => x.stages.includes(st)); return t ? t.key : 'end'; };
 const stageIdx = st => STAGES.indexOf(st);
 const shared = () => !!(MR && MR.loginEnabled() && MR.session());
@@ -62,7 +94,7 @@ function weekOf(d) {
 }
 
 // ─────────── 상태 ───────────
-let customers = [];   // { id, name, info, group, item, stage, memo, flag, owner, amount, stageAt, author, createdAt, updatedAt }
+let customers = [];   // { id, name(비어 있으면 이름 미확인), phone, info, group, item, stage, memo, flag, owner, amount, stageAt, author, createdAt, updatedAt }
 let logs = [];        // { id, cid, name, stage, memo, flag, by, at }
 let points = [];      // 마일리지 내역 { id, name, cid, qid, type, amount(+적립 −사용), memo, date, expire, by, createdAt }
 let ptArmed = '';     // 지우기를 한 번 누른 마일리지 줄
@@ -99,7 +131,7 @@ function pendingPoints(name) {
   return quotes.filter(q => q.status === '계약' && +q.total > 0 && +q.paid >= +q.total && !done.has(q.id)).map(q => {
     const c = byId(q.cid);
     return c ? { q, c, amount: Math.round(+q.total * POINT_RATE) } : null;
-  }).filter(x => x && x.amount > 0 && (!name || normName(x.c.name) === normName(name)));
+  }).filter(x => x && x.amount > 0 && x.c.name && (!name || normName(x.c.name) === normName(name)));
 }
 /** 고객(이름)별 마일리지 묶음 */
 function pointPeople() {
@@ -140,7 +172,7 @@ function stats() {
   live.forEach(c => stage[c.stage]++);
   const flagged = live.filter(c => c.flag && tierOf(c.stage) !== 'done').length;
   const deposit = live.filter(c => tierOf(c.stage) === 'buy').reduce((m, c) => m + (+c.amount || 0), 0);
-  const people = new Set(live.map(c => normName(c.name))).size;
+  const people = new Set(live.map(personKey)).size;
   return { wk, tier, entered, stage, flagged, deposit, fresh, moved, total: live.length, people, ended: customers.length - live.length };
 }
 
@@ -148,8 +180,12 @@ function matches(c) {
   if (ui.group !== ALL && c.group !== ui.group) return false;
   if (ui.stage && c.stage !== ui.stage) return false;
   const q = ui.q.trim().toLowerCase();
-  if (q && ![c.name, c.info, c.item, c.memo, c.flag, c.owner].join(' ').toLowerCase().includes(q)) return false;
-  return true;
+  if (!q) return true;
+  // 전화번호는 숫자만 맞춰 봄 (01012345678, 1234 모두 찾음)
+  const qd = digits(q);
+  if ([nameOf(c), c.phone, c.info, c.item, c.memo, c.flag, c.owner].join(' ').toLowerCase().includes(q)) return true;
+  if (qd.length >= 3 && qd.length === q.replace(/[\s\-]/g, '').length && digits(c.phone).includes(qd)) return true;
+  return false;
 }
 const byStage = (a, b) => (stageIdx(b.stage) - stageIdx(a.stage)) || String(b.updatedAt || b.createdAt).localeCompare(String(a.updatedAt || a.createdAt));
 const recentDone = c => { const t = Date.parse(String(c.stageAt || c.updatedAt || c.createdAt).replace(' ', 'T')); return !t || Date.now() - t < DONE_DAYS * 864e5; };
@@ -187,7 +223,7 @@ function listHtml() {
   const groupCount = g => customers.filter(c => c.stage !== END && (g === ALL || c.group === g)).length;
   const tabs = `<div class="ck-tabs crm-tabs" role="tablist" aria-label="구분">${[ALL].concat(GROUPS).map(g =>
     `<button class="ck-tab" role="tab" data-group="${esc(g)}" aria-selected="${ui.group === g}"><span class="nm">${g === ALL ? '전체' : esc(GROUP_SHORT[g])}</span><span class="ct">${groupCount(g)}</span></button>`).join('')}
-    <label class="crm-q"><input name="q" value="${esc(ui.q)}" placeholder="이름·모델·내용 찾기" aria-label="고객 찾기" autocomplete="off"></label></div>`;
+    <label class="crm-q"><input name="q" value="${esc(ui.q)}" placeholder="이름·전화번호·모델·내용 찾기" aria-label="고객 찾기" autocomplete="off"></label></div>`;
 
   const week = `<div class="crm-week">
     <div><h2>${esc(s.wk.label)}</h2><p>${fmtDay(s.wk.from)}~${fmtDay(s.wk.to)}<i class="dot">·</i>${s.people}명 ${s.total}건<i class="dot">·</i>이번 주 새 건 ${s.fresh}<i class="dot">·</i>단계 이동 ${s.moved}${s.deposit ? `<i class="dot">·</i>진행중 계약금 ${won(s.deposit)}` : ''}</p></div>
@@ -220,7 +256,7 @@ function rowHtml(c) {
   const when = fmtDay(c.updatedAt || c.createdAt);
   return `<li><button class="crm-row t-${t}" data-open="${esc(c.id)}">
     <span class="st">${esc(c.stage)}</span>
-    <span class="mn"><span class="nm">${esc(c.name)}${c.info ? `<small>${esc(c.info)}</small>` : ''}</span>
+    <span class="mn"><span class="nm">${nameHtml(c)}${c.info || (!c.name && c.phone) ? `<small>${esc([!c.name && c.phone, c.info].filter(Boolean).join(' · '))}</small>` : ''}</span>
       ${c.item ? `<span class="it">${esc(c.item)}</span>` : ''}
       ${c.memo ? `<span class="me">${esc(c.memo)}</span>` : ''}</span>
     <span class="rt">${c.flag ? `<span class="fl">${esc(c.flag)}</span>` : ''}<span class="ow">${esc([galleryOf(c.id).length ? '사진 ' + galleryOf(c.id).length : '', c.owner, when].filter(Boolean).join(' · '))}</span></span>
@@ -237,12 +273,14 @@ function stepper(c) {
 }
 
 function formHtml(c) {
-  const v = c || Object.assign({ name: '', info: '', group: ui.group !== ALL ? ui.group : GROUPS[0], item: '', stage: '문의', memo: '', flag: '', owner: me(), amount: '' }, preset || {});
+  const v = c || Object.assign({ name: '', phone: '', info: '', group: ui.group !== ALL ? ui.group : GROUPS[0], item: '', stage: '문의', memo: '', flag: '', owner: me(), amount: '' }, preset || {});
   const opt = (list, sel, blank) => (blank != null ? `<option value="">${blank}</option>` : '') + list.map(x => `<option${x === sel ? ' selected' : ''}>${esc(x)}</option>`).join('');
   const ms = members(); if (v.owner && !ms.includes(v.owner)) ms.push(v.owner);
   return `<form class="pj-form crm-form" autocomplete="off">
-    <label><span>고객명</span><input name="name" value="${esc(v.name)}" maxlength="40" required></label>
-    <label><span>고객 정보 (소속·관계)</span><input name="info" value="${esc(v.info)}" maxlength="100" placeholder="지인 소개, 소속"></label>
+    <label><span>고객명</span><input name="name" value="${esc(v.name)}" maxlength="40" placeholder="모르면 비워 두기 (이름 미확인)"></label>
+    <label><span>전화번호</span><input name="phone" type="tel" value="${esc(v.phone || '')}" maxlength="30" placeholder="010-0000-0000" inputmode="tel" autocomplete="off"></label>
+    <label><span>고객 정보 (소속·관계)</span><input name="info" value="${esc(v.info)}" maxlength="100" placeholder="지인 소개, 소속, 채널톡 닉네임"></label>
+    <p class="crm-dup wide" data-dup hidden></p>
     <label><span>구분</span><select name="group">${opt(GROUPS, v.group)}</select></label>
     <label><span>단계</span><select name="stage">${opt(ALL_STAGES, v.stage)}</select></label>
     <label class="wide"><span>브랜드·모델</span><input name="item" value="${esc(v.item)}" maxlength="120" placeholder="몰튼 SST 와이드 실버그레이"></label>
@@ -257,14 +295,15 @@ function formHtml(c) {
 
 function formPage() {
   return `<div class="pj-head"><button class="pj-back" data-go="list"><span aria-hidden="true">←</span> 고객 목록</button>
-    <div class="pj-ttl"><h2>${preset && preset.name ? esc(preset.name) + ' · 새 건' : '새 고객'}</h2></div></div>${formHtml(null)}`;
+    <div class="pj-ttl"><h2>${preset && (preset.name || preset.phone) ? esc(nameOf(preset)) + ' · 새 건' : '새 고객'}</h2></div></div>${formHtml(null)}`;
 }
 
 function detailHtml(c) {
   if (!c) return '<p class="ck-none">고객을 불러오는 중입니다.</p>';
   const tier = TIERS.find(t => t.key === tierOf(c.stage));
-  const others = customers.filter(x => x.id !== c.id && normName(x.name) === normName(c.name));
-  const bal = balanceOf(c.name);
+  const others = customers.filter(x => samePerson(c, x));
+  const bal = c.name ? balanceOf(c.name) : 0;
+  const tel = c.phone ? `<a class="crm-tel" href="tel:${esc(c.phone.replace(/[^\d+]/g, ''))}">${esc(c.phone)}</a><i class="dot">·</i>` : '';
   const meta = [c.group, tier ? tier.name : '종료', c.stageAt ? `${fmtDay(c.stageAt)}부터 ${c.stage}` : '', c.amount ? '계약금 ' + won(c.amount) : '', bal ? '마일리지 ' + wonFull(bal) : '', c.owner ? '담당 ' + c.owner : '']
     .filter(Boolean).map(esc).join('<i class="dot">·</i>');
   const hist = logsOf(c.id);
@@ -276,10 +315,11 @@ function detailHtml(c) {
   }).join('')}</ol>` : '<p class="ck-none">아직 기록이 없습니다. 단계나 현재 상황을 바꾸면 여기에 쌓입니다.</p>';
   return `<div class="pj-head">
     <button class="pj-back" data-go="list"><span aria-hidden="true">←</span> 고객 목록</button>
-    <div class="pj-ttl"><h2>${esc(c.name)}${c.info ? `<small>${esc(c.info)}</small>` : ''}</h2></div>
-    <p class="pj-meta">${meta}</p>
+    <div class="pj-ttl"><h2>${nameHtml(c)}${c.info ? `<small>${esc(c.info)}</small>` : ''}</h2></div>
+    <p class="pj-meta">${tel}${meta}</p>
+    ${c.name ? '' : `<p class="crm-nohint">이름을 알려주지 않은 고객입니다. 이름을 알게 되면 고객명 칸에 적고 저장해 주세요.${c.phone ? ' 같은 전화번호의 이름 미확인 건에도 함께 적을 수 있습니다.' : ' 전화번호를 적어 두면 다음 문의 때 같은 고객으로 묶입니다.'}</p>`}
     ${c.item ? `<p class="crm-item">${esc(c.item)}</p>` : ''}
-    ${others.length ? `<p class="crm-others">같은 고객의 다른 건 ${others.map(o => `<button data-open="${esc(o.id)}">${esc(o.item || o.stage)} · ${esc(o.stage)}</button>`).join('')}</p>` : ''}
+    ${others.length ? `<p class="crm-others">같은 고객의 다른 건 ${others.map(o => `<button data-open="${esc(o.id)}">${!c.name && o.name ? esc(o.name) + ' · ' : ''}${esc(o.item || o.stage)} · ${esc(o.stage)}</button>`).join('')}</p>` : ''}
   </div>
   ${detailTabs(c)}
   ${dtab === 'gallery' ? galleryHtml(c) : `${stepper(c)}
@@ -441,6 +481,8 @@ async function galView(fid) {
 
 /** 상세 화면의 마일리지: 잔액, 적립 예정, 내역, 넣기 */
 function pointsHtml(c) {
+  if (!c.name) return `<section class="ck-group crm-points"><h2 class="sec-h ko"><span>마일리지<small>고객 이름으로 묶음</small></span><span class="n"></span></h2>
+    <p class="ck-none">마일리지는 고객 이름으로 묶어서, 이름을 적으면 쓸 수 있습니다.</p></section>`;
   const list = pointsOf(c.name), bal = list.reduce((m, p) => m + (+p.amount || 0), 0);
   const pend = pendingPoints(c.name);
   const soon = list.filter(p => p.expire && +p.amount > 0 && p.expire >= ymd(new Date()) && p.expire <= ymd(new Date(Date.now() + 30 * 864e5)));
@@ -519,14 +561,14 @@ function importHtml() {
       <div class="pj-fbtn"><button type="submit" class="pri">읽기</button><button type="button" data-go="list">취소</button></div></form>`;
   }
   const rows = draft.map((d, i) => {
-    const cands = customers.filter(c => normName(c.name) === normName(d.name));
+    const cands = draftCands(d);
     return `<li class="crm-dr${d.skip ? ' skip' : ''}" data-i="${i}">
-      <label class="ck-chk"><input type="checkbox" data-dkeep="${i}"${d.skip ? '' : ' checked'} aria-label="${esc(d.name)} 넣기"><span class="box" aria-hidden="true"></span></label>
+      <label class="ck-chk"><input type="checkbox" data-dkeep="${i}"${d.skip ? '' : ' checked'} aria-label="${esc(nameOf(d))} 넣기"><span class="box" aria-hidden="true"></span></label>
       <div class="crm-dm">
-        <p class="nm">${esc(d.name)}${d.info ? `<small>${esc(d.info)}</small>` : ''}<span class="gp">${esc(GROUP_SHORT[d.group])}</span></p>
+        <p class="nm">${nameHtml(d)}${d.phone || d.tail || d.info ? `<small>${esc([d.phone || (d.tail ? '뒷자리 ' + d.tail : ''), d.info].filter(Boolean).join(' · '))}</small>` : ''}<span class="gp">${esc(GROUP_SHORT[d.group])}</span></p>
         <p class="me">${esc(d.memo)}</p>
         <div class="crm-df">
-          <select data-dfield="target" aria-label="연결할 고객"><option value="">새 고객</option>${cands.map(c => `<option value="${esc(c.id)}"${d.target === c.id ? ' selected' : ''}>기존 · ${esc(c.item || c.name)} (${esc(c.stage)})</option>`).join('')}</select>
+          <select data-dfield="target" aria-label="연결할 고객"><option value="">새 고객</option>${cands.map(c => `<option value="${esc(c.id)}"${d.target === c.id ? ' selected' : ''}>기존 · ${esc(c.item || nameOf(c))}${d.name ? '' : ' · ' + esc(nameOf(c))} (${esc(c.stage)})</option>`).join('')}</select>
           <select data-dfield="stage" aria-label="단계">${ALL_STAGES.map(st => `<option${st === d.stage ? ' selected' : ''}>${esc(st)}</option>`).join('')}</select>
           <input data-dfield="item" value="${esc(d.item)}" placeholder="브랜드·모델" aria-label="브랜드·모델">
           <input data-dfield="flag" value="${esc(d.flag)}" placeholder="확인 필요" aria-label="확인 필요">
@@ -572,7 +614,18 @@ function guessAmount(t) {
   return String(Math.round(/만/.test(m[2] || '') ? n * 10000 : n));
 }
 
-/** 붙여넣은 보고 → [{ name, info, group, memo, stage, item, flag, amount, target, skip }] */
+/** 붙여넣은 줄과 같은 고객으로 보이는 기존 건 (최근 건 먼저). 이름 → 전화번호 → '이름 미확인 ·1234'의 뒷자리 */
+function draftCands(d) {
+  const list = d.name ? customers.filter(c => normName(c.name) === normName(d.name))
+    : digits(d.phone) ? customers.filter(c => digits(c.phone) === digits(d.phone))
+    : d.tail ? customers.filter(c => !c.name && tail4(c.phone) === d.tail) : [];
+  return list.sort((a, b) => String(b.updatedAt || b.createdAt).localeCompare(String(a.updatedAt || a.createdAt)));
+}
+/** 주간 보고에 쓰는 이름. 이름 미확인은 전화번호 뒷자리만 (보고를 메신저로 돌려도 번호 전체가 나가지 않게) */
+const reportName = c => c.name || (tail4(c.phone) ? `${NO_NAME} ·${tail4(c.phone)}` : NO_NAME);
+
+/** 붙여넣은 보고 → [{ name, phone, tail, info, group, memo, stage, item, flag, amount, target, skip }]
+ *  이름 자리에 전화번호를 적거나 '이름 미확인 ·1234'(주간 보고 만들기의 꼴)로 적은 줄은 이름 없이 넣음 */
 function parseReport(text) {
   const out = [];
   let group = GROUPS[GROUPS.length - 1], last = null;
@@ -589,15 +642,17 @@ function parseReport(text) {
     }
     const head = m[1].trim();
     const pm = head.match(/^(.+?)\s*[(（](.+?)[)）]\s*$/);
-    last = { name: (pm ? pm[1] : head).replace(/\s+/g, ' ').trim(), info: pm ? pm[2].trim() : '', group, memo: m[2].trim() };
+    let name = (pm ? pm[1] : head).replace(/\s+/g, ' ').trim(), phone = '', tail = '';
+    if (PHONE_RE.test(name) && digits(name).length >= 8) { phone = fmtPhone(name); name = ''; }
+    else if (NO_NAME_RE.test(name)) { tail = (name.match(/(\d{4})\s*$/) || [])[1] || ''; name = ''; }
+    last = { name, phone, tail, info: pm ? pm[2].trim() : '', group, memo: m[2].trim() };
     out.push(last);
   });
   return out.map(d => {
     // 내용 첫 구절이 사람 소개면 고객 정보로 옮김 ("○○ 매니저 지인, 설리 …")
     const gi = guessInfo(d.memo);
     if (gi && !d.info) { d.info = gi; d.memo = d.memo.slice(d.memo.indexOf(gi) + gi.length).replace(/^[\s,，]+/, ''); }
-    const cands = customers.filter(c => normName(c.name) === normName(d.name)).sort((a, b) => String(b.updatedAt || b.createdAt).localeCompare(String(a.updatedAt || a.createdAt)));
-    const ex = cands[0];
+    const ex = draftCands(d)[0];
     let stage = guessStage(d.memo);
     // 기존 고객이면 단계가 뒤로 가지 않게 (종료는 그대로 존중)
     if (ex && ex.stage !== END && stageIdx(ex.stage) > stageIdx(stage)) stage = ex.stage;
@@ -619,7 +674,7 @@ function reportText() {
     const list = customers.filter(c => c.group === g && pick(c)).sort(byStage);
     if (!list.length) return;
     lines.push(g, '');
-    list.forEach(c => lines.push(`* ${c.name}${c.info ? ` (${c.info})` : ''} : ${c.memo || c.item || c.stage}`));
+    list.forEach(c => lines.push(`* ${reportName(c)}${c.info ? ` (${c.info})` : ''} : ${c.memo || c.item || c.stage}`));
     lines.push('');
   });
   const s = stats();
@@ -666,8 +721,8 @@ async function load() {
   if (!dirty) render(); else renderSummary();
 }
 
-const FIELDS = ['name', 'info', 'group', 'item', 'stage', 'memo', 'flag', 'owner', 'amount'];
-const pickFields = d => { const o = {}; FIELDS.forEach(k => o[k] = d[k] == null ? '' : String(d[k])); o.amount = o.amount.replace(/[^\d]/g, ''); return o; };
+const FIELDS = ['name', 'phone', 'info', 'group', 'item', 'stage', 'memo', 'flag', 'owner', 'amount'];
+const pickFields = d => { const o = {}; FIELDS.forEach(k => o[k] = d[k] == null ? '' : String(d[k])); o.amount = o.amount.replace(/[^\d]/g, ''); o.name = o.name.replace(/\s+/g, ' ').trim(); o.phone = fmtPhone(o.phone); return o; };
 
 /** 로그인 전(브라우저 저장)에도 서버와 같은 규칙으로 */
 function localUpsert(d) {
@@ -785,6 +840,12 @@ async function onClick(e) {
     return;
   }
   const ga = t.closest('[data-gpuball]'); if (ga) { const c0 = byId(cur); if (c0) galOp('puball', { cid: c0.id, on: ga.dataset.gpuball === '1' }); return; }
+  const fn = t.closest('[data-fillname]');
+  if (fn) {   // 같은 전화번호 건의 이름을 이 칸에 채움
+    const f = fn.closest('.crm-form'), n = f && f.elements.namedItem('name');
+    if (n) { n.value = fn.dataset.fillname; n.setCustomValidity(''); dirty = true; dupHint(f); }
+    return;
+  }
   const g = t.closest('[data-go]'); if (g) { go(g.dataset.go); return; }
   // 견적 묶음: 주소를 바꾸면 shell.js 가 견적 패널을 엶
   const qo = t.closest('[data-quote]'); if (qo) { location.hash = '#quote/' + encodeURIComponent(qo.dataset.quote); return; }
@@ -823,14 +884,14 @@ async function onClick(e) {
   }
   if (t.closest('[data-sibling]')) {
     const c = byId(cur); if (!c) return;
-    preset = { name: c.name, info: c.info, group: c.group, owner: c.owner, stage: '문의' };
+    preset = { name: c.name, phone: c.phone || '', info: c.info, group: c.group, owner: c.owner, stage: '문의' };
     view = 'new'; cur = null; dirty = false; render();
     const it = host.querySelector('.crm-form input[name=item]'); if (it) it.focus();
     return;
   }
   if (t.closest('[data-del]')) {
     const c = byId(cur); if (!c) return;
-    if (!confirm(`${c.name}${c.item ? ` (${c.item})` : ''} 건을 지울까요? 기록도 함께 지워집니다. 거래가 끝났거나 취소된 건은 지우지 말고 단계를 '종료'로 두면 기록이 남습니다.`)) return;
+    if (!confirm(`${nameOf(c)}${c.item ? ` (${c.item})` : ''} 건을 지울까요? 기록도 함께 지워집니다. 거래가 끝났거나 취소된 건은 지우지 말고 단계를 '종료'로 두면 기록이 남습니다.`)) return;
     if (await run('delete', { id: c.id })) go('list'); else render();
     return;
   }
@@ -839,7 +900,8 @@ async function onClick(e) {
     const rows = draft.filter(d => !d.skip).map(d => {
       const ex = d.target && byId(d.target);
       // 기존 고객은 시트에 있던 담당·계약금 등을 지키고 이번 주 내용으로 덮어씀
-      return Object.assign({}, ex || { owner: '' }, { id: d.target || '', name: d.name, info: d.info, group: d.group, stage: d.stage, memo: d.memo, item: d.item, flag: d.flag, amount: d.amount || (ex ? ex.amount : '') });
+      // 이름 없이 적은 줄이 기존 건을 가리키면 그 건의 이름·전화번호를 지킴
+      return Object.assign({}, ex || { owner: '' }, { id: d.target || '', name: d.name || (ex ? ex.name : ''), phone: d.phone || (ex ? ex.phone || '' : ''), info: d.info, group: d.group, stage: d.stage, memo: d.memo, item: d.item, flag: d.flag, amount: d.amount || (ex ? ex.amount : '') });
     });
     if (!rows.length) return;
     if (await run('bulk', { rows })) { draft = null; pasted = ''; go('list'); } else render();
@@ -872,6 +934,7 @@ function onInput(e) {
   if (t.closest('.crm-paste')) { pasted = t.value; return; }
   if (t.closest('.crm-form')) {
     dirty = true;
+    const n = t.closest('.crm-form').elements.namedItem('name'); if (n) n.setCustomValidity('');
     if (t.name === 'amount') { const n = t.value.replace(/[^\d]/g, ''); t.value = n ? (+n).toLocaleString('ko-KR') : ''; }
     return;
   }
@@ -898,7 +961,23 @@ function onChange(e) {
     if (df.dataset.dfield === 'target') { const ex = byId(t.value); if (ex && ex.item) d.item = ex.item; render(); }
     return;
   }
-  if (t.closest('.crm-form')) dirty = true;
+  if (t.closest('.crm-form')) {
+    dirty = true;
+    if (t.name === 'phone') { t.value = fmtPhone(t.value); dupHint(t.closest('.crm-form')); }
+  }
+}
+
+/** 전화번호를 적으면 같은 번호의 다른 건을 알려주고, 이름 칸이 비어 있으면 그 이름으로 채울 수 있게 */
+function dupHint(f) {
+  const el = f && f.querySelector('[data-dup]'); if (!el) return;
+  const ph = f.elements.namedItem('phone'), nm = f.elements.namedItem('name');
+  const d = digits(ph && ph.value);
+  const list = d.length >= 7 ? customers.filter(x => x.id !== (view === 'detail' ? cur : '') && digits(x.phone) === d) : [];
+  if (!list.length) { el.hidden = true; el.innerHTML = ''; return; }
+  const names = [...new Set(list.map(x => x.name).filter(Boolean))];
+  el.hidden = false;
+  el.innerHTML = `같은 전화번호의 건 ${list.map(x => `<button type="button" data-open="${esc(x.id)}">${esc(nameOf(x))}${x.item ? ' · ' + esc(x.item) : ''} (${esc(x.stage)})</button>`).join('')}`
+    + (nm && !nm.value.trim() && names.length ? names.map(n => `<button type="button" class="fill" data-fillname="${esc(n)}">이름을 ${esc(n)}(으)로 채우기</button>`).join('') : '');
 }
 
 async function onSubmit(e) {
@@ -922,12 +1001,25 @@ async function onSubmit(e) {
   }
   if (f.classList.contains('crm-form')) {
     const d = formData(f);
-    if (!d.name) return;
+    if (!d.name && !digits(d.phone) && !d.info) {
+      const n = f.elements.namedItem('name');
+      n.setCustomValidity('고객명이나 전화번호 중 하나는 적어 주세요 (이름을 모르면 전화번호나 고객 정보만 적어도 됩니다)'); n.reportValidity();
+      return;
+    }
     if (view === 'new') {
       const id = await run('add', d);
       if (id) { preset = null; go('detail', id === true ? (customers[customers.length - 1] || {}).id : id); } else render();
     } else {
-      if (await run('update', Object.assign({ id: cur }, d))) dirty = false;
+      const prev = byId(cur), wasNameless = prev && !prev.name, id0 = cur;
+      if (await run('update', Object.assign({ id: cur }, d))) {
+        dirty = false;
+        // 이름 미확인이던 건에 이름을 적으면, 같은 전화번호로 남은 이름 미확인 건에도 채울지 물음
+        const pd = digits(fmtPhone(d.phone));
+        const sib = wasNameless && d.name && pd.length >= 7 ? customers.filter(x => x.id !== id0 && !x.name && digits(x.phone) === pd) : [];
+        if (sib.length && confirm(`같은 전화번호(${fmtPhone(d.phone)})의 이름 미확인 건 ${sib.length}개에도 '${d.name.trim()}' 이름을 적을까요?`)) {
+          await run('bulk', { rows: sib.map(x => Object.assign({}, x, { name: d.name })) });
+        }
+      }
       render();
     }
   }

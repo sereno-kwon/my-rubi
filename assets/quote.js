@@ -283,8 +283,9 @@ function listHtml() {
 
 // ─── 편집 ───
 function custOptions(sel) {
-  const live = customers.filter(c => LIVE_STAGES.includes(c.stage) || c.id === sel).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
-  const label = c => `${c.name}${c.item ? ' · ' + c.item : ''} (${c.stage})`;
+  const live = customers.filter(c => LIVE_STAGES.includes(c.stage) || c.id === sel).sort((a, b) => String(a.name || '\uffff').localeCompare(String(b.name || '\uffff'), 'ko'));
+  // 고객관리에서 이름을 비운 건은 '이름 미확인 ·전화번호 뒷자리'
+  const label = c => `${c.name || '이름 미확인' + (String(c.phone || '').replace(/[^\d]/g, '').slice(-4) ? ' ·' + String(c.phone).replace(/[^\d]/g, '').slice(-4) : '')}${c.item ? ' · ' + c.item : ''} (${c.stage})`;
   let html = '<option value="">연결 안 함</option>';
   html += live.map(c => `<option value="${esc(c.id)}"${c.id === sel ? ' selected' : ''}>${esc(label(c))}</option>`).join('');
   if (sel && !cById(sel)) html += `<option value="${esc(sel)}" selected>연결된 고객 건 (불러오는 중)</option>`;

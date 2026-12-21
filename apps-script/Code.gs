@@ -9,6 +9,7 @@
  *  - 프로젝트를 같은 스프레드시트의 '프로젝트' 탭에 저장함. 프로젝트의 세부 항목은 '체크리스트' 탭의 줄이고
  *    '프로젝트' 열에 프로젝트 ID가 들어감. 담당은 여러 명(쉼표로 구분)이고, 프로젝트 항목은 개인 목록 설정과 관계없이 모두에게 보임
  *  - 고객관리: 고객 구매 건을 '고객' 탭에, 단계·상황이 바뀐 기록을 '고객로그' 탭에 저장함 (GET/POST crm)
+ *    (2026-12-21) 전화번호 열을 더하고, 고객명을 비운 건(이름 미확인)도 받음. 같은 사람은 이름이나 전화번호로 알아봄
  *    단계는 상담 10단계(문의 → … → 루비케어) + 종료. 포털이 이를 고객문의·구매진행중·구매완료 세 층위로 묶어 보여줌
  *  - 고객 갤러리(2026-11-17): 고객관리 건(cid)마다 출고 자전거 사진을 '갤러리' 탭(한 줄 = 사진 한 장)과 드라이브 '고객 갤러리/고객명 (건 ID)' 폴더에 저장 (GET/POST gallery)
  *    원본은 그대로, 미리보기는 브라우저가 줄여 보낸 가로 800px JPEG. 파일은 공유하지 않고 이 웹앱을 거쳐서만 읽힘
@@ -136,8 +137,9 @@ const GAL_MAX = 80;                          // 고객 건 하나에 올릴 수 
 const GAL_BATCH = 12;                        // 미리보기를 한 번에 돌려주는 장수 (응답 크기 제한)
 
 // 고객 탭 컬럼 (고객관리). 한 줄 = 고객 한 명의 구매 건 하나 (한 사람이 두 건이면 두 줄)
-const CRM_COLS = ['id', 'name', 'info', 'group', 'item', 'stage', 'memo', 'flag', 'owner', 'amount', 'stageAt', 'author', 'email', 'createdAt', 'updatedAt'];
-const CRM_HEADERS = ['ID', '고객명', '고객 정보(소속·관계)', '구분', '브랜드·모델', '단계', '현재 상황', '확인 필요', '담당', '계약금(원)', '단계 바뀐 일시', '작성자', '이메일', '작성일시', '수정일시'];
+// 2026-12-21: 전화번호(phone)를 맨 뒤 열에 더함 (예전 줄은 빈칸). 고객명은 비워 둘 수 있음 (이름을 알려주지 않은 문의, 화면에는 '이름 미확인')
+const CRM_COLS = ['id', 'name', 'info', 'group', 'item', 'stage', 'memo', 'flag', 'owner', 'amount', 'stageAt', 'author', 'email', 'createdAt', 'updatedAt', 'phone'];
+const CRM_HEADERS = ['ID', '고객명', '고객 정보(소속·관계)', '구분', '브랜드·모델', '단계', '현재 상황', '확인 필요', '담당', '계약금(원)', '단계 바뀐 일시', '작성자', '이메일', '작성일시', '수정일시', '전화번호'];
 // 고객로그 탭: 단계·현재 상황·확인 필요가 바뀔 때마다 한 줄씩 쌓임 (주차별 변화와 고객별 이력을 여기서 계산)
 const CRM_LOG_COLS = ['id', 'cid', 'name', 'stage', 'memo', 'flag', 'by', 'at'];
 const CRM_LOG_HEADERS = ['ID', '고객 ID', '고객명', '단계', '현재 상황', '확인 필요', '기록한 사람', '기록 일시'];
@@ -931,8 +933,37 @@ function crmSheet_() {
     sh.getRange(1, 1, 1, CRM_HEADERS.length).setValues([CRM_HEADERS]).setFontWeight('bold');
     sh.setFrozenRows(1);
     sh.getRange(1, 1, sh.getMaxRows(), CRM_COLS.length).setNumberFormat('@');
+  } else if (!crmSheet_.checked) {
+    // 예전 시트에 새로 더한 열의 제목이 없으면 채움 (전화번호는 앞자리 0이 지워지지 않게 열 전체를 글자 형식으로)
+    crmSheet_.checked = true;
+    const n = CRM_HEADERS.length;
+    if (sh.getMaxColumns() < n) sh.insertColumnsAfter(sh.getMaxColumns(), n - sh.getMaxColumns());
+    const head = sh.getRange(1, 1, 1, n).getValues()[0];
+    CRM_HEADERS.forEach((h, i) => {
+      if (String(head[i] || '') === '') {
+        sh.getRange(1, i + 1).setValue(h).setFontWeight('bold');
+        sh.getRange(1, i + 1, sh.getMaxRows(), 1).setNumberFormat('@');
+      }
+    });
   }
   return sh;
+}
+
+/** 전화번호를 010-1234-5678 꼴로 (포털 assets/crm.js 의 fmtPhone 과 같게). 국제번호(+)나 모르는 꼴은 적은 그대로 */
+function crmPhone_(s) {
+  const raw = String(s || '').replace(/\s+/g, ' ').trim().slice(0, 30);
+  if (!raw || /^\+/.test(raw)) return raw;
+  const d = raw.replace(/[^\d]/g, '');
+  if (!d) return '';
+  if (d.length === 8 && /^1[5-9]/.test(d)) return d.slice(0, 4) + '-' + d.slice(4);
+  if (/^02/.test(d)) {
+    if (d.length === 9) return '02-' + d.slice(2, 5) + '-' + d.slice(5);
+    if (d.length === 10) return '02-' + d.slice(2, 6) + '-' + d.slice(6);
+  } else if (/^0/.test(d)) {
+    if (d.length === 10) return d.slice(0, 3) + '-' + d.slice(3, 6) + '-' + d.slice(6);
+    if (d.length === 11) return d.slice(0, 3) + '-' + d.slice(3, 7) + '-' + d.slice(7);
+  }
+  return d;
 }
 
 function crmLogSheet_() {
@@ -952,7 +983,7 @@ function crmRows_(sh) {
   if (last < 2) return [];
   return sh.getRange(2, 1, last - 1, CRM_COLS.length).getValues()
     .map(r => { const o = {}; CRM_COLS.forEach((k, i) => o[k] = noteCell_(r[i], k)); return o; })
-    .filter(o => o.id && o.name);
+    .filter(o => o.id);   // 고객명이 빈 줄(이름 미확인)도 돌려줌
 }
 
 function crmLogRows_() {
@@ -980,12 +1011,16 @@ function crmData_() {
 
 /** 포털에서 온 값 확인 */
 function crmInput_(b) {
+  // 고객명은 비워 둘 수 있음 (이름을 알려주지 않은 고객). 다만 고객명·전화번호·고객 정보·브랜드·모델·현재 상황이 모두 빈 줄은 받지 않음
   const name = String(b.name || '').replace(/\s+/g, ' ').trim().slice(0, 40);
-  if (!name) throw new Error('고객 이름을 적어 주세요');
+  const phone = crmPhone_(b.phone);
+  const info = String(b.info || '').trim().slice(0, 100);
+  if (!name && !phone && !info && !String(b.item || '').trim() && !String(b.memo || '').trim()) throw new Error('고객명이나 전화번호 중 하나는 적어 주세요');
   const amount = String(b.amount == null ? '' : b.amount).replace(/[^\d]/g, '').slice(0, 13);
   return {
     name,
-    info: String(b.info || '').trim().slice(0, 100),
+    phone,
+    info,
     group: CRM_GROUPS.indexOf(b.group) >= 0 ? b.group : CRM_GROUPS[CRM_GROUPS.length - 1],
     item: String(b.item || '').trim().slice(0, 120),
     stage: CRM_STAGES.indexOf(b.stage) >= 0 ? b.stage : '문의',
@@ -1025,7 +1060,7 @@ function saveCrm_(b, user) {
       return o.id;
     }
     const o = readRow(row);
-    if (o.name !== v.name) pointRename_(o.id, v.name);
+    if (v.name && o.name !== v.name) pointRename_(o.id, v.name);   // 이름을 지운 경우에는 마일리지 줄의 이름을 그대로 둠
     const changed = o.stage !== v.stage || o.memo !== v.memo || o.flag !== v.flag;
     if (o.stage !== v.stage) o.stageAt = now_();
     Object.assign(o, v, { updatedAt: now_() });
@@ -1109,7 +1144,7 @@ function galRoot_() {
 /** 고객 건 폴더. 이름은 '고객명 (건 ID)', 고객 이름이 바뀌면 폴더 이름도 맞춤 */
 function galFolder_(c) {
   const root = galRoot_();
-  const name = `${c.name} (${c.id})`.replace(/[\\/]/g, ' ');
+  const name = `${c.name || '이름 미확인'} (${c.id})`.replace(/[\\/]/g, ' ');
   const it = root.getFolders();
   while (it.hasNext()) { const f = it.next(); if (f.getName().indexOf(`(${c.id})`) >= 0) { if (f.getName() !== name) f.setName(name); return f; } }
   return root.createFolder(name);
@@ -1221,7 +1256,8 @@ function galCasesFor_(key, rows, crm) {
   const mine = rows.filter(x => x.ckey === key && x.active === 'Y');
   if (mine.length) {
     const names = new Set(mine.map(x => portalPerson_(x.name)));
-    return new Set(crm.filter(c => names.has(portalPerson_(c.name))).map(c => c.id).concat(mine.map(x => x.cid).filter(Boolean)));
+    names.delete('');
+    return new Set(crm.filter(c => c.name && names.has(portalPerson_(c.name))).map(c => c.id).concat(mine.map(x => x.cid).filter(Boolean)));
   }
   const one = rows.find(x => x.key === key && x.active === 'Y');
   return new Set(one && one.cid ? [one.cid] : []);
@@ -1336,7 +1372,7 @@ function pointSyncQuote_(q, who, email) {
   const row = pointFind_(sh, o => o.qid === String(q.id) && o.type === '사용' && o.memo.indexOf(POINT_AUTO_USE) === 0);
   if (!used) { if (row > 0) sh.deleteRow(row); return; }
   let name = q.name;
-  if (q.cid) { const c = crmRows_(crmSheet_()).find(x => x.id === q.cid); if (c) name = c.name; }
+  if (q.cid) { const c = crmRows_(crmSheet_()).find(x => x.id === q.cid); if (c && c.name) name = c.name; }
   const o = row > 0 ? (() => { const cur = sh.getRange(row, 1, 1, POINT_COLS.length).getValues()[0]; const x = {}; POINT_COLS.forEach((k, j) => x[k] = noteCell_(cur[j], k)); return x; })()
     : { id: 'p' + Utilities.getUuid().slice(0, 7), qid: q.id, type: '사용', by: who, email, createdAt: now_(), expire: '' };
   const lastDate = pays.filter(p => /적립금|마일리지/.test(p.method || '')).map(p => p.date).filter(Boolean).sort().pop();
@@ -1417,7 +1453,9 @@ function portalPublish_(b, user) {
   const key = ex ? ex.key : portalNewKey_();
   // 고객 이름: 고객 건에 연결돼 있으면 고객관리의 이름, 아니면 견적의 고객명
   let person = q.name;
-  if (q.cid) { const c = crmRows_(crmSheet_()).find(x => x.id === q.cid); if (c) person = c.name; }
+  if (q.cid) { const c = crmRows_(crmSheet_()).find(x => x.id === q.cid); if (c && c.name) person = c.name; }
+  // 고객 키는 이름으로 묶으므로, 이름이 없으면 다른 이름 미확인 고객과 목록이 섞임
+  if (!portalPerson_(person)) throw new Error('고객 포털에 공개하려면 고객관리나 견적에 고객 이름을 먼저 적어 주세요');
   // 고객 키: 같은 이름(띄어쓰기 무시)으로 이미 공개한 견적이 있으면 그 키를 함께 씀. 첫 화면에서 그 고객의 자전거가 한 목록에 모임
   const same = rows.find(x => x.qid !== q.id && x.ckey && portalPerson_(x.name) === portalPerson_(person));
   const ckey = (ex && ex.ckey && portalPerson_(ex.name) === portalPerson_(person)) ? ex.ckey : same ? same.ckey : portalNewKey_();
@@ -1636,7 +1674,7 @@ function quoteOut_(q) {
 /** 견적 응답 한 벌: 견적 목록 + 고객 건 고르기용 고객 요약 + 기록 목록(내용 없이) + 입금 계좌 */
 function quoteData_() {
   const quotes = quoteRows_().map(quoteOut_);
-  const customers = crmRows_(crmSheet_()).map(c => ({ id: c.id, name: c.name, info: c.info, group: c.group, item: c.item, stage: c.stage, owner: c.owner }));
+  const customers = crmRows_(crmSheet_()).map(c => ({ id: c.id, name: c.name, phone: c.phone, info: c.info, group: c.group, item: c.item, stage: c.stage, owner: c.owner }));
   const ssh = quoteSnapSheet_(), last = ssh.getLastRow();
   const snaps = last < 2 ? [] : ssh.getRange(2, 1, last - 1, QUOTE_SNAP_COLS.length).getValues()
     .map(r => { const o = {}; QUOTE_SNAP_COLS.forEach((k, i) => o[k] = noteCell_(r[i], k)); delete o.data; return o; })

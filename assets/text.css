@@ -509,6 +509,14 @@ body.panel-open{overflow:hidden}
 .crm-others{margin:12px 0 0;font-size:13px;line-height:18px;color:var(--muted)}
 .crm-others button{margin-left:12px;border:none;border-bottom:1px solid var(--line);background:none;padding:0;border-radius:0;font-size:13px;color:var(--fg)}
 .crm-others button:hover{border-bottom-color:var(--fg)}
+.crm-noname{color:var(--muted)}
+.crm-tel{color:var(--fg);text-decoration:none;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+.crm-tel:hover{border-bottom-color:var(--fg)}
+.crm-nohint{margin:12px 0 0;font-size:13px;line-height:18px;color:var(--muted);max-width:640px}
+.crm-dup{grid-column:1/-1;margin:-4px 0 0;font-size:13px;line-height:18px;color:var(--muted)}
+.crm-dup button{margin-left:12px;border:none;border-bottom:1px solid var(--line);background:none;padding:0;border-radius:0;font-size:13px;color:var(--fg)}
+.crm-dup button:hover{border-bottom-color:var(--fg)}
+.crm-dup button.fill{color:var(--accent,var(--fg))}
 .crm-steps{display:flex;margin-top:24px;border:1px solid var(--line)}
 .crm-steps .crm-tier{display:flex;flex:var(--n,3);box-shadow:inset 0 3px 0 var(--tc)}
 .crm-steps .crm-tier:nth-child(2){--n:5}.crm-steps .crm-tier:nth-child(3){--n:2}
