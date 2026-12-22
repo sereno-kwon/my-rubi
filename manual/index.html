@@ -93,6 +93,7 @@ article+article{margin-top:120px;padding-top:56px;border-top:1px solid var(--fg)
       <li><a href="#c-screen">첫 화면 읽기</a></li>
       <li><a href="#c-new">고객 넣기</a></li>
       <li><a href="#c-update">단계·상황 바꾸기</a></li>
+      <li><a href="#c-cancel">취소 처리</a></li>
       <li><a href="#c-weekly">주간 보고</a></li>
       <li><a href="#c-mileage">마일리지</a></li>
       <li><a href="#c-quote">견적·고객 포털 연결</a></li>
@@ -245,13 +246,40 @@ article+article{margin-top:120px;padding-top:56px;border-top:1px solid var(--fg)
       <li>현재 상황, 확인 필요, 담당 같은 칸은 고친 뒤 <span class="ui">저장</span>을 누릅니다.</li>
       <li>단계, 현재 상황, 확인 필요가 바뀔 때마다 아래 <b>기록</b>에 날짜와 사람이 남습니다. 이 기록으로 이번 주 단계 이동 수와 주간 보고를 셉니다.</li>
       <li>같은 고객의 다른 건이 있으면 상세 위에 '같은 고객의 다른 건'으로 보이고, 누르면 그 건으로 넘어갑니다.</li>
-      <li>거래가 끝났거나 취소된 건은 <span class="ui">지우기</span> 대신 단계를 <b>취소</b>로 두세요. 지우면 기록도 함께 지워집니다.</li>
+      <li>거래가 끝났거나 취소된 건은 <span class="ui">지우기</span> 대신 <a href="#c-cancel">취소로 처리</a>하세요. 지우면 기록도 함께 지워집니다.</li>
     </ul>
     <div class="tip">문의가 들어오면 바로 한 줄 넣어 두고, 이후로는 단계 버튼만 눌러도 주간 숫자가 저절로 맞습니다. 현재 상황은 '다음에 무엇을 기다리는지'로 적으면 다른 직원이 이어받기 쉽습니다.</div>
   </section>
 
+  <section id="c-cancel">
+    <h2><span class="n">06</span>취소 처리</h2>
+    <ol class="steps">
+      <li>고객 상세의 단계 줄 맨 끝 <span class="ui">취소</span>를 누르면 접수 칸이 열립니다.</li>
+      <li>사유, 요청일, 환불 방식, 담당, 공제액, 내용을 적고 <span class="ui">취소 접수</span>. 받은 금액은 견적 지불 현황에서 가져오고(마일리지 결제 제외), 환불 예정액은 자동으로 계산됩니다.</li>
+      <li>아래 단계 중 그 건에 해당하는 것만 나옵니다. 모두 끝내면 <span class="ui">처리 완료</span>를 누릅니다.</li>
+    </ol>
+    <table>
+      <thead><tr><th>단계</th><th>나오는 때</th><th>끝내는 법</th></tr></thead>
+      <tbody>
+        <tr><td>환불</td><td>환불 예정액이 있을 때</td><td>견적 지불 현황에 '환불' 줄로 적으면 자동 체크. 견적이 없으면 직접 체크</td></tr>
+        <tr><td>증빙 정리</td><td>받은 금액이 있을 때</td><td>현금영수증·세금계산서·카드 전표를 취소한 뒤 직접 체크</td></tr>
+        <tr><td>발주 취소 · 재고 전환</td><td>발주 이후에 취소했을 때</td><td>직접 체크</td></tr>
+        <tr><td>마일리지 정리</td><td>이 건의 견적으로 적립하거나 쓴 마일리지가 있을 때</td><td>버튼 하나로 적립은 회수하고 쓴 것은 돌려줌</td></tr>
+        <tr><td>견적 취소</td><td>연결된 견적이 있을 때</td><td>버튼 하나로 견적 상태를 취소로</td></tr>
+        <tr><td>고객 포털 공개 끝내기</td><td>공개한 견적이 있을 때</td><td>버튼</td></tr>
+        <tr><td>고객 안내</td><td>항상</td><td>직접 체크</td></tr>
+      </tbody>
+    </table>
+    <ul>
+      <li>고객이 마음을 바꾸면 <span class="ui">취소 철회</span>. 원래 단계로 돌아가고 견적 상태와 마일리지도 되돌아갑니다. 끝낸 고객 포털 공개는 견적에서 다시 공개해야 합니다.</li>
+      <li>보류처럼 처리할 일이 없는 건은 접수 칸의 <span class="ui">접수 없이 단계만 취소로</span>를 누릅니다.</li>
+      <li>전체 현황(처리 중, 남은 환불, 올해 사유별 건수)은 목록 맨 아래 취소 섹션의 <span class="ui">취소 처리 현황</span>에서 봅니다. 바로가기 <code>#customers/cancel</code></li>
+    </ul>
+    <div class="warn">포털은 기록만 합니다. 실제 송금, 카드 취소, 세금계산서 취소는 은행·카드사·홈택스에서 따로 해야 합니다.</div>
+  </section>
+
   <section id="c-weekly">
-    <h2><span class="n">06</span>주간 보고</h2>
+    <h2><span class="n">07</span>주간 보고</h2>
     <h3>붙여넣기: 예전 보고를 한 번에 넣기</h3>
     <ol class="steps">
       <li><span class="ui">주간 보고 붙여넣기</span>를 누르고, 매주 쓰던 보고 텍스트를 그대로 붙여넣은 뒤 <span class="ui">읽기</span>.</li>
@@ -266,7 +294,7 @@ article+article{margin-top:120px;padding-top:56px;border-top:1px solid var(--fg)
   </section>
 
   <section id="c-mileage">
-    <h2><span class="n">07</span>마일리지</h2>
+    <h2><span class="n">08</span>마일리지</h2>
     <h3>고객 상세의 마일리지 칸</h3>
     <ul>
       <li>그 고객의 <b>잔액</b>, 적립 합계, 사용·소멸 합계와 내역이 보입니다. 같은 이름의 여러 건은 하나의 잔액으로 묶입니다.</li>
@@ -284,7 +312,7 @@ article+article{margin-top:120px;padding-top:56px;border-top:1px solid var(--fg)
   </section>
 
   <section id="c-quote">
-    <h2><span class="n">08</span>견적 · 고객 포털과의 연결</h2>
+    <h2><span class="n">09</span>견적 · 고객 포털과의 연결</h2>
     <h3>고객 상세의 견적 묶음</h3>
     <ul>
       <li>이 고객 건으로 저장한 견적이 날짜·상태·금액·지불 금액과 함께 보이고, 누르면 견적 앱으로 열립니다.</li>
@@ -310,7 +338,7 @@ article+article{margin-top:120px;padding-top:56px;border-top:1px solid var(--fg)
   </section>
 
   <section id="c-routine">
-    <h2><span class="n">09</span>이렇게 씁니다</h2>
+    <h2><span class="n">10</span>이렇게 씁니다</h2>
     <div class="routine">
       <div><p class="k">문의가 들어오면</p><ul><li><span class="ui">+ 고객</span>으로 바로 한 줄</li><li>단계 문의, 현재 상황에 요청 내용</li><li>상담 일정이 잡히면 상담</li></ul></div>
       <div><p class="k">매일</p><ul><li>확인 필요 숫자 확인</li><li>오늘 움직인 건은 단계 버튼</li><li>입고·조립·출고는 그날 바로</li></ul></div>
@@ -330,7 +358,7 @@ article+article{margin-top:120px;padding-top:56px;border-top:1px solid var(--fg)
   </section>
 
   <section id="c-faq">
-    <h2><span class="n">10</span>자주 묻는 것</h2>
+    <h2><span class="n">11</span>자주 묻는 것</h2>
     <h3>숫자가 안 맞는 것 같아요</h3>
     <p>주차는 월요일에 시작하고, 'n월 n주차'는 그 주 목요일이 속한 달 기준입니다. 이번 주 단계 이동 수는 월요일 시작 시점의 단계와 지금 단계를 비교합니다. 그래서 단계를 바꿨다가 다시 되돌리면 이동으로 세지 않습니다. 확인 필요 숫자에는 구매완료(출고 · 루비케어) 건이 들어가지 않습니다.</p>
     <h3>다른 직원이 고친 내용이 안 보여요</h3>
@@ -359,7 +387,7 @@ article+article{margin-top:120px;padding-top:56px;border-top:1px solid var(--fg)
       <li>견적 하나 = 고객 건 하나에 대한 구성 하나입니다. 같은 고객이 kit 1, kit 2를 비교하면 견적이 두 개가 되고, <b>비교표</b>로 한 장에 놓습니다.</li>
       <li>견적 번호는 <code>Q</code> + 날짜 + 그날 순번(예: <code>Q261108-01</code>)으로 자동으로 붙습니다.</li>
       <li>품목 가격은 <b>이카운트 판매단가</b>에서, 원가는 이카운트 입고단가에서 가져옵니다.</li>
-      <li>저장하면 고객관리 단계와 계약금이 함께 맞춰지고(<a href="#c-quote">고객관리 08</a> 참고), 원하면 고객 포털에 정제한 사본을 공개합니다.</li>
+      <li>저장하면 고객관리 단계와 계약금이 함께 맞춰지고(<a href="#c-quote">고객관리 09</a> 참고), 원하면 고객 포털에 정제한 사본을 공개합니다.</li>
       <li>데이터는 Index 스프레드시트의 <code>견적</code>, <code>견적기록</code> 탭에 저장됩니다.</li>
     </ul>
   </section>

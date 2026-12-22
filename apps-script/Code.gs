@@ -11,6 +11,7 @@
  *  - 고객관리: 고객 구매 건을 '고객' 탭에, 단계·상황이 바뀐 기록을 '고객로그' 탭에 저장함 (GET/POST crm)
  *    (2026-12-21) 전화번호 열을 더하고, 고객명을 비운 건(이름 미확인)도 받음. 같은 사람은 이름이나 전화번호로 알아봄
  *    단계는 상담 10단계(문의 → … → 루비케어) + 종료. 포털이 이를 고객문의·구매진행중·구매완료 세 층위로 묶어 보여줌
+ *  - 취소 처리(2026-12-22): 고객 건의 취소 접수와 처리 단계(환불·증빙·발주·마일리지·견적·포털·안내)를 '취소' 탭에 저장함 (POST cancel, 목록은 crm 응답의 cancels)
  *  - 고객 갤러리(2026-11-17): 고객관리 건(cid)마다 출고 자전거 사진을 '갤러리' 탭(한 줄 = 사진 한 장)과 드라이브 '고객 갤러리/고객명 (건 ID)' 폴더에 저장 (GET/POST gallery)
  *    원본은 그대로, 미리보기는 브라우저가 줄여 보낸 가로 800px JPEG. 파일은 공유하지 않고 이 웹앱을 거쳐서만 읽힘
  *    포털 공개(Y)인 사진은 고객 포털에서 같은 이름 고객의 고객 키로 보고 원본을 내려받음 (GET portal&img=thumbs|full)
@@ -152,6 +153,14 @@ const POINT_COLS = ['id', 'name', 'cid', 'qid', 'type', 'amount', 'memo', 'date'
 const POINT_HEADERS = ['ID', '고객명', '고객 건 ID', '견적 ID', '구분', '금액(원)', '내용', '날짜', '유효기한', '기록한 사람', '이메일', '기록 일시'];
 const POINT_TYPES = ['적립', '사용', '조정', '소멸'];
 const POINT_AUTO_USE = '[견적 결제]';   // 견적 지불 현황에서 자동으로 만든 사용 줄 표시
+const POINT_CANCEL = '[취소 정리]';     // 취소 처리에서 만든 조정 줄 표시
+
+// 취소 탭 (고객관리의 취소 처리). 한 줄 = 취소 접수 한 번. 사유·환불 방식은 포털 assets/crm.js 와 같게
+const CANCEL_COLS = ['id', 'cid', 'name', 'item', 'prev', 'state', 'reason', 'detail', 'reqAt', 'method', 'owner', 'recv', 'fee', 'checks', 'qprev', 'by', 'email', 'createdAt', 'updatedAt', 'closedAt', 'closedBy'];
+const CANCEL_HEADERS = ['ID', '고객 건 ID', '고객명', '브랜드·모델', '접수 전 단계', '상태(진행중/완료/철회)', '사유', '내용', '요청일', '환불 방식', '담당', '받은 금액(원)', '공제액(원)', '직원 체크(JSON)', '바꾸기 전 견적 상태(JSON)', '접수한 사람', '이메일', '접수 일시', '수정 일시', '끝낸 일시', '끝낸 사람'];
+const CANCEL_REASONS = ['단순 변심', '납기 지연', '가격 · 예산', '사양 · 사이즈', '다른 제품 구매', '재고 없음 · 단종', '개인 사정', '기타'];
+const CANCEL_METHODS = ['미정', '계좌 이체', '카드 취소', '현금', '환불 없음'];
+const CANCEL_MANUAL = ['refund', 'receipt', 'order', 'notify'];   // 직원이 직접 체크하는 단계
 
 // 견적 탭 (assets/quote.js). 새 열은 뒤에만 붙임 (이미 만든 시트의 열 순서를 지키려고)
 const QUOTE_COLS = ['id', 'no', 'cid', 'name', 'title', 'items', 'subtotal', 'discount', 'total', 'memo', 'note', 'valid', 'status', 'owner', 'author', 'email', 'createdAt', 'updatedAt',
@@ -257,6 +266,7 @@ function doPost(e) {
       case 'project':  { const saved = saveProject_(body, user) || ''; return json_({ ok: true, saved, ...checkData_(user) }); }
       case 'event':    return json_({ ok: true, ...saveEvent_(body, user) });
       case 'crm':      { const saved = saveCrm_(body, user) || ''; return json_({ ok: true, saved, ...crmData_() }); }
+      case 'cancel':   { const saved = saveCancel_(body, user) || ''; return json_({ ok: true, saved, ...crmData_() }); }
       case 'point':    { const saved = savePoint_(body, user) || ''; return json_({ ok: true, saved, ...crmData_() }); }
       case 'quote':    { const saved = saveQuote_(body, user) || ''; return json_({ ok: true, saved, ...quoteData_() }); }
       case 'report':   return json_({ ok: true, ...saveReport_(body, user) });
@@ -998,12 +1008,15 @@ function crmLogRows_() {
 /** 고객관리 응답 한 벌. 기록은 최근 2년치만 (시트에는 모두 남음) */
 function crmData_() {
   const cutoff = Utilities.formatDate(new Date(Date.now() - 730 * 86400000), CONFIG.TZ, 'yyyy-MM-dd');
+  const qrows = quoteRows_(), prows = pointRows_();
   return {
     customers: crmRows_(crmSheet_()).map(o => { delete o.email; return o; }),
     crmLogs: crmLogRows_().filter(l => String(l.at).slice(0, 10) >= cutoff),
     // 고객 상세 화면의 '견적' 묶음용 요약 (품목은 빼고)
-    quotes: quoteRows_().filter(q => q.cid).map(q => ({ id: q.id, no: q.no, cid: q.cid, title: [q.kind, q.brand, q.model, q.title].filter(Boolean).join(' · '), total: q.total, paid: q.paid, status: q.status, ship: q.ship, at: q.updatedAt || q.createdAt })),
-    points: pointRows_().map(o => { delete o.email; return o; }),
+    quotes: qrows.filter(q => q.cid).map(q => ({ id: q.id, no: q.no, cid: q.cid, recv: quoteCash_(q).recv, title: [q.kind, q.brand, q.model, q.title].filter(Boolean).join(' · '), total: q.total, paid: q.paid, status: q.status, ship: q.ship, at: q.updatedAt || q.createdAt })),
+    points: prows.map(o => { delete o.email; return o; }),
+    // 취소 접수와 처리 단계
+    cancels: cancelList_(qrows, prows),
     // 고객 갤러리 사진 목록 (이미지 자체는 gallery 동작으로 따로)
     gallery: galList_(),
   };
@@ -1061,6 +1074,7 @@ function saveCrm_(b, user) {
     }
     const o = readRow(row);
     if (v.name && o.name !== v.name) pointRename_(o.id, v.name);   // 이름을 지운 경우에는 마일리지 줄의 이름을 그대로 둠
+    if (o.stage === '종료' && v.stage !== '종료') cancelStageBack_(o.id, who);   // 다시 진행하면 취소 접수는 철회로
     const changed = o.stage !== v.stage || o.memo !== v.memo || o.flag !== v.flag;
     if (o.stage !== v.stage) o.stageAt = now_();
     Object.assign(o, v, { updatedAt: now_() });
@@ -1074,6 +1088,7 @@ function saveCrm_(b, user) {
     const row = findRow(b.id);
     if (row > 0) sh.deleteRow(row);
     galDropCase_(b.id);   // 그 건의 갤러리 사진은 드라이브 휴지통으로
+    cancelDropCase_(b.id);
     // 그 고객의 기록도 아래에서부터 지움
     const last = lsh.getLastRow();
     if (last >= 2) {
@@ -1097,6 +1112,212 @@ function saveCrm_(b, user) {
       .setValues(logs.map(l => CRM_LOG_COLS.map(k => String(l[k] == null ? '' : l[k]))));
   }
   return out;
+}
+
+// ───────────────────────────── 고객 취소 처리 (취소 탭) ─────────────────────────────
+// 한 줄 = 취소 접수 한 번. 접수하면 고객 건 단계를 '종료'로 옮기고 접수 전 단계(prev)를 기억함
+//  - 처리 단계(환불·증빙·발주·마일리지·견적·포털·안내)는 그 건에 해당하는 것만 cancelSteps_ 가 그때그때 계산해 돌려줌.
+//    환불(견적에 '환불' 줄)·마일리지·견적·포털은 실제 데이터로 판단하고, 나머지는 직원이 체크한 기록(checks)
+//  - 실제 송금이나 카드 취소는 하지 않음 (기록만)
+//  - 철회하거나 고객 건 단계를 '종료'에서 다른 단계로 바꾸면 견적 상태와 마일리지 정리도 되돌림. 끝낸 고객 포털 공개는 되돌리지 않음
+
+function cancelSheet_() {
+  const ss = indexSs_();
+  let sh = ss.getSheetByName('취소');
+  if (!sh) {
+    sh = ss.insertSheet('취소');
+    sh.getRange(1, 1, 1, CANCEL_HEADERS.length).setValues([CANCEL_HEADERS]).setFontWeight('bold');
+    sh.setFrozenRows(1);
+    sh.getRange(1, 1, sh.getMaxRows(), CANCEL_COLS.length).setNumberFormat('@');
+  }
+  return sh;
+}
+
+function cancelRows_() {
+  const sh = cancelSheet_(), last = sh.getLastRow();
+  if (last < 2) return [];
+  return sh.getRange(2, 1, last - 1, CANCEL_COLS.length).getValues()
+    .map((r, i) => { const o = { _row: i + 2 }; CANCEL_COLS.forEach((k, j) => o[k] = noteCell_(r[j], k === 'reqAt' ? 'date' : k)); return o; })
+    .filter(o => o.id);
+}
+const cancelWrite_ = (row, o) => cancelSheet_().getRange(row, 1, 1, CANCEL_COLS.length).setNumberFormat('@').setValues([CANCEL_COLS.map(k => o[k] == null ? '' : String(o[k]))]);
+
+/** 견적 한 줄의 받은 돈·환불한 돈 (마일리지 결제는 빼고) */
+function quoteCash_(q) {
+  const pays = quoteParse_(q.payments, []).filter(p => !/적립금|마일리지/.test(p.method || ''));
+  return {
+    recv: pays.reduce((m, p) => m + Math.max(0, +p.amount || 0), 0),
+    refund: pays.reduce((m, p) => m + Math.max(0, -(+p.amount || 0)), 0),
+  };
+}
+
+/** 이 건의 견적으로 생긴 마일리지 줄(적립·사용)과 취소 정리 줄 */
+function cancelPoints_(x, quotes, points) {
+  const qids = quotes.filter(q => q.cid === x.cid).map(q => q.id);
+  const base = points.filter(p => p.qid && qids.indexOf(p.qid) >= 0);
+  const adj = points.filter(p => p.cid === x.cid && p.memo.indexOf(POINT_CANCEL) === 0);
+  return { base, adj, net: base.concat(adj).reduce((m, p) => m + (+p.amount || 0), 0) };
+}
+
+/** 취소 한 건의 처리 단계와 금액. ctx: { quotes, points, portals } */
+function cancelSteps_(x, ctx) {
+  const checks = quoteParse_(x.checks, {});
+  const mine = ctx.quotes.filter(q => q.cid === x.cid);
+  const refunded = mine.reduce((m, q) => m + quoteCash_(q).refund, 0);
+  const due = Math.max(0, (+x.recv || 0) - (+x.fee || 0));
+  const steps = [];
+  const manual = (k, name) => { const c = checks[k]; steps.push({ k, name, manual: true, done: !!c, by: c ? c.by : '', at: c ? c.at : '' }); };
+  if (due > 0) {
+    const auto = refunded >= due, c = checks.refund;
+    steps.push({ k: 'refund', name: '환불', manual: !auto, done: auto || !!c, by: !auto && c ? c.by : '', at: !auto && c ? c.at : '', n: refunded });
+  }
+  if ((+x.recv || 0) > 0) manual('receipt', '증빙 정리');
+  if (CRM_STAGES.indexOf(x.prev) >= CRM_STAGES.indexOf('발주')) manual('order', '발주 취소 · 재고 전환');
+  const pt = cancelPoints_(x, ctx.quotes, ctx.points);
+  if (pt.base.length && (pt.net || pt.adj.length)) steps.push({ k: 'mile', name: '마일리지 정리', done: !pt.net, n: pt.net });
+  if (mine.length) { const left = mine.filter(q => q.status !== '취소').length; steps.push({ k: 'quote', name: '견적 취소', done: !left, n: left }); }
+  const pubs = ctx.portals.filter(r => mine.some(q => q.id === r.qid));
+  if (pubs.length) { const on = pubs.filter(r => r.active === 'Y').length; steps.push({ k: 'portal', name: '고객 포털 공개 끝내기', done: !on, n: on }); }
+  manual('notify', '고객 안내');
+  return { steps, due, refunded, left: checks.refund ? 0 : Math.max(0, due - refunded) };
+}
+
+/** 포털에 돌려줄 취소 목록. 이미 읽은 견적·마일리지를 받아 다시 읽지 않음 */
+function cancelList_(quotes, points) {
+  const rows = cancelRows_();
+  if (!rows.length) return [];
+  const ctx = { quotes, points, portals: portalRows_() };
+  return rows.map(x => {
+    const o = Object.assign({}, x, cancelSteps_(x, ctx));
+    ['_row', 'email', 'checks', 'qprev'].forEach(k => delete o[k]);
+    return o;
+  });
+}
+
+function cancelInput_(b) {
+  const won = v => String(v == null ? '' : v).replace(/[^\d]/g, '').slice(0, 13).replace(/^0+(?=\d)/, '') || '0';
+  const recv = won(b.recv), fee = won(b.fee);
+  if (+fee > +recv) throw new Error('공제액이 받은 금액보다 큽니다');
+  return {
+    reason: CANCEL_REASONS.indexOf(b.reason) >= 0 ? b.reason : '기타',
+    detail: String(b.detail || '').replace(/\r/g, '').trim().slice(0, 1000),
+    reqAt: /^\d{4}-\d{2}-\d{2}$/.test(String(b.reqAt || '')) ? String(b.reqAt) : Utilities.formatDate(new Date(), CONFIG.TZ, 'yyyy-MM-dd'),
+    method: CANCEL_METHODS.indexOf(b.method) >= 0 ? b.method : '미정',
+    owner: checkOwner_(String(b.owner || '').slice(0, 40)),
+    recv, fee,
+  };
+}
+
+/** 고객 건 단계를 바꾸고(stage 가 있으면) 고객로그에 한 줄. 현재 상황 칸은 건드리지 않음 */
+function cancelLog_(cid, stage, memo, who) {
+  const sh = crmSheet_();
+  const i = sh.getLastRow() < 2 ? -1 : sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues().map(r => String(r[0])).indexOf(String(cid));
+  if (i < 0) return;
+  const rg = sh.getRange(i + 2, 1, 1, CRM_COLS.length);
+  const cur = rg.getValues()[0], c = {};
+  CRM_COLS.forEach((k, j) => c[k] = noteCell_(cur[j], k));
+  if (stage && c.stage !== stage) {
+    Object.assign(c, { stage, stageAt: now_(), updatedAt: now_() });
+    rg.setNumberFormat('@').setValues([CRM_COLS.map(k => c[k] == null ? '' : String(c[k]))]);
+  }
+  const lsh = crmLogSheet_();
+  const l = { id: Utilities.getUuid().slice(0, 8), cid: c.id, name: c.name, stage: c.stage, memo, flag: '', by: who, at: now_() };
+  lsh.getRange(lsh.getLastRow() + 1, 1, 1, CRM_LOG_COLS.length).setNumberFormat('@').setValues([CRM_LOG_COLS.map(k => String(l[k] == null ? '' : l[k]))]);
+}
+
+/** 견적 상태만 바꿈. set: { 견적 ID: 상태 } */
+function cancelQuoteStatus_(set) {
+  const sh = quoteSheet_(), last = sh.getLastRow();
+  if (last < 2) return;
+  const si = QUOTE_COLS.indexOf('status') + 1, ui = QUOTE_COLS.indexOf('updatedAt') + 1;
+  sh.getRange(2, 1, last - 1, 1).getValues().forEach((r, i) => {
+    const st = set[String(r[0])];
+    if (!st) return;
+    sh.getRange(i + 2, si).setNumberFormat('@').setValue(st);
+    sh.getRange(i + 2, ui).setNumberFormat('@').setValue(now_());
+  });
+}
+
+/** 철회: 이 취소로 바꾼 견적 상태와 마일리지 정리를 되돌리고 '철회'로 남김 (고객 건 단계는 부르는 쪽에서) */
+function cancelUndo_(x, who) {
+  const prev = quoteParse_(x.qprev, {}), back = {};
+  // 그 사이 직원이 직접 바꾼 견적은 그대로 둠
+  quoteRows_().forEach(q => { if (prev[q.id] && q.status === '취소') back[q.id] = prev[q.id]; });
+  if (Object.keys(back).length) cancelQuoteStatus_(back);
+  const psh = pointSheet_();
+  for (let n = 0; n < 50; n++) {
+    const row = pointFind_(psh, p => p.cid === x.cid && p.memo.indexOf(POINT_CANCEL) === 0);
+    if (row < 0) break;
+    psh.deleteRow(row);
+  }
+  cancelWrite_(x._row, Object.assign(x, { state: '철회', qprev: '', closedAt: now_(), closedBy: who, updatedAt: now_() }));
+}
+
+/** 고객 건 단계가 '종료'에서 다른 단계로 바뀌었을 때 (saveCrm_ 에서 부름) */
+function cancelStageBack_(cid, who) {
+  cancelRows_().filter(x => x.cid === String(cid) && x.state !== '철회').forEach(x => cancelUndo_(x, who));
+}
+
+/** 고객 건을 지울 때 그 건의 취소 기록도 지움 */
+function cancelDropCase_(cid) {
+  const sh = cancelSheet_();
+  cancelRows_().filter(x => x.cid === String(cid)).map(x => x._row).sort((a, b) => b - a).forEach(r => sh.deleteRow(r));
+}
+
+/** op: open(접수) / update / step(직원 체크) / mile / quote / portal / close(완료) / reopen / revert(철회) */
+function saveCancel_(b, user) {
+  const op = String(b.op || ''), who = user.name || user.email;
+  if (op === 'open') {
+    const cid = String(b.cid || '');
+    const c = crmRows_(crmSheet_()).find(x => x.id === cid);
+    if (!c) throw new Error('이미 지워진 고객입니다. 새로 고침해 주세요');
+    if (cancelRows_().some(x => x.cid === cid && x.state !== '철회')) throw new Error('이미 취소를 접수한 건입니다. 새로 고침해 주세요');
+    const v = cancelInput_(b);
+    // 이미 '종료'로 둔 건이면 기록에서 그 전 단계를 찾음
+    let prev = c.stage;
+    if (prev === '종료') { const l = crmLogRows_().filter(l => l.cid === cid && l.stage && l.stage !== '종료').pop(); prev = l ? l.stage : '상담'; }
+    const o = Object.assign({ id: 'x' + Utilities.getUuid().slice(0, 7), cid, name: c.name, item: c.item, prev, state: '진행중', checks: '{}', qprev: '{}' }, v,
+      { by: who, email: user.email, createdAt: now_(), updatedAt: '', closedAt: '', closedBy: '' });
+    cancelWrite_(cancelSheet_().getLastRow() + 1, o);
+    cancelLog_(cid, '종료', `취소 접수 · ${v.reason}${v.detail ? ' · ' + v.detail.slice(0, 200) : ''}`, who);
+    return o.id;
+  }
+  const x = cancelRows_().find(r => r.id === String(b.id));
+  if (!x) throw new Error('취소 기록을 찾을 수 없습니다. 새로 고침해 주세요');
+  if (x.state === '철회') throw new Error('이미 철회한 취소입니다. 새로 고침해 주세요');
+  if (op === 'revert') {
+    cancelUndo_(x, who);
+    cancelLog_(x.cid, CRM_STAGES.indexOf(x.prev) >= 0 ? x.prev : '상담', '취소 철회', who);
+    return x.id;
+  }
+  if (op === 'reopen') { cancelWrite_(x._row, Object.assign(x, { state: '진행중', closedAt: '', closedBy: '', updatedAt: now_() })); return x.id; }
+  if (x.state !== '진행중') throw new Error('완료한 취소입니다. 다시 열고 고쳐 주세요');
+  if (op === 'update') Object.assign(x, cancelInput_(b));
+  else if (op === 'step') {
+    if (CANCEL_MANUAL.indexOf(b.k) < 0) throw new Error('알 수 없는 단계입니다');
+    const ch = quoteParse_(x.checks, {});
+    if (b.on) ch[b.k] = { by: who, at: now_() }; else delete ch[b.k];
+    x.checks = JSON.stringify(ch);
+  } else if (op === 'mile') {
+    const pt = cancelPoints_(x, quoteRows_(), pointRows_());
+    if (pt.net) savePoint_({ op: 'add', name: pt.base[0].name, cid: x.cid, type: '조정', amount: -pt.net, memo: `${POINT_CANCEL} ${pt.net > 0 ? '적립 회수' : '사용분 돌려줌'}` }, user);
+  } else if (op === 'quote') {
+    const prev = quoteParse_(x.qprev, {}), set = {};
+    quoteRows_().filter(q => q.cid === x.cid && q.status !== '취소').forEach(q => { prev[q.id] = q.status; set[q.id] = '취소'; });
+    cancelQuoteStatus_(set);
+    x.qprev = JSON.stringify(prev);
+  } else if (op === 'portal') {
+    const qids = quoteRows_().filter(q => q.cid === x.cid).map(q => q.id);
+    portalRows_().filter(r => r.active === 'Y' && qids.indexOf(r.qid) >= 0).forEach(r => portalWrite_(r._row, Object.assign(r, { active: 'N' })));
+  } else if (op === 'close') {
+    const rest = cancelSteps_(x, { quotes: quoteRows_(), points: pointRows_(), portals: portalRows_() }).steps.filter(s => !s.done);
+    if (rest.length) throw new Error('남은 단계가 있습니다: ' + rest.map(s => s.name).join(', '));
+    Object.assign(x, { state: '완료', closedAt: now_(), closedBy: who });
+    cancelLog_(x.cid, '', '취소 처리 완료', who);
+  } else throw new Error('unknown op');
+  x.updatedAt = now_();
+  cancelWrite_(x._row, x);
+  return x.id;
 }
 
 // ───────────────────────────── 고객 갤러리 (갤러리 탭 + 구글 드라이브) ─────────────────────────────
@@ -1901,7 +2122,7 @@ function quoteLinkCrm_(q, first, prevPays, who) {
     const parts = [];
     const kind = q.kind ? q.kind + ' ' : '';
     if (first) parts.push(`${kind}견적서 ${q.no}${model ? ' ' + model : ''}, ${wonText_(q.total)}`);
-    added.forEach(p => parts.push(`${p.label || '결제'} ${wonText_(p.amount)} 받음`));
+    added.forEach(p => parts.push(`${p.label || '결제'} ${+p.amount < 0 ? wonText_(-p.amount) + ' 처리' : wonText_(p.amount) + ' 받음'}`));
     if (!parts.length) parts.push(`견적서 ${q.no}, ${wonText_(q.total)}`);
     const l = { id: Utilities.getUuid().slice(0, 8), cid: c.id, name: c.name, stage: c.stage, memo: parts.join(' · '), flag: c.flag, by: who, at: now_() };
     lsh.getRange(lsh.getLastRow() + 1, 1, 1, CRM_LOG_COLS.length).setNumberFormat('@').setValues([CRM_LOG_COLS.map(k => String(l[k] == null ? '' : l[k]))]);

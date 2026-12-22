@@ -537,6 +537,30 @@ body.panel-open{overflow:hidden}
 .crm-log .tx{min-width:0}
 .crm-log .tx .fl{margin-left:8px}
 .crm-log .by{font-size:12px;line-height:16px;color:var(--faint);white-space:nowrap}
+/* 취소 처리 */
+.cx-line{font-size:12px;line-height:16px;color:var(--faint);margin-top:2px}
+.cx-line.on{color:#8a6a35}
+.cx-go{margin-top:12px}
+.cx-form{margin-top:12px;border-top:none}
+.cx-due{align-self:end;margin:0;padding-bottom:10px;font-size:13px;line-height:20px;color:var(--muted)}
+.cx-due b{font-weight:400;font-size:18px;color:var(--fg);margin-left:8px;font-variant-numeric:tabular-nums}
+.cx-detail{margin:16px 0 0;font-size:14px;line-height:22px;white-space:pre-wrap}
+.cx-steps{list-style:none;margin:16px 0 0;padding:0;border-top:1px solid var(--line)}
+.cx-steps li{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:52px;padding:10px 0;border-bottom:1px solid var(--line)}
+.cx-steps label,.cx-steps li > div{display:flex;align-items:flex-start;gap:12px;min-width:0}
+.cx-steps label{cursor:pointer}
+.cx-steps input{width:16px;height:16px;margin:3px 0 0;flex:none;accent-color:#101114;color-scheme:light}
+.cx .sec-h .n{white-space:nowrap}
+.cx-steps .nm{font-size:15px;line-height:22px}
+.cx-steps .nm small{display:block;font-size:12px;line-height:16px;color:var(--muted)}
+.cx-steps .done .nm{color:var(--muted)}
+.cx .by{font-size:12px;line-height:16px;color:var(--faint);white-space:nowrap}
+.cx-btn{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:16px}
+.cx-btn .pj-btn:disabled{opacity:.4}
+.cx-bars{list-style:none;margin:24px 0 0;padding:0;max-width:560px}
+.cx-bars li{display:grid;grid-template-columns:120px minmax(0,1fr) 24px;align-items:center;gap:12px;padding:4px 0;font-size:13px;line-height:18px}
+.cx-bars i{height:8px;background:#a8a29a}
+.cx-bars b{font-weight:400;text-align:right;font-variant-numeric:tabular-nums}
 .crm-paste{margin-top:20px}
 .crm-paste textarea,.crm-report{display:block;width:100%;padding:14px 16px;border:1px solid var(--line);border-radius:0;background:var(--bg);color:var(--fg);font:inherit;font-size:14px;line-height:22px;outline:none;resize:vertical}
 .crm-paste textarea:focus{border-color:var(--fg)}

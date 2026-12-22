@@ -9,6 +9,7 @@
 // 전화번호(2026-12-21): 고객 건마다 전화번호. 고객명은 비워 둘 수 있고(이름을 알려주지 않은 문의) 화면에는 '이름 미확인'으로 보임.
 //   같은 고객은 이름(띄어쓰기 무시)이나 전화번호로 알아봄. 나중에 이름을 알게 되면 같은 번호의 이름 미확인 건에도 한 번에 채움.
 //   마일리지·고객 포털은 이름으로 묶으므로 이름 미확인 건에서는 쓰지 않음
+// 취소 처리(2026-12-22): 취소 접수, 환불·증빙·마일리지·견적·포털 정리 단계, 철회 (시트 '취소' 탭, Code.gs 의 cancel 동작). 현황은 #customers/cancel
 // 고객 정보는 서버(시트)에만 있음. 이 파일이 올라가는 GitHub 리포지토리는 공개라서 고객 이름을 코드에 적지 않음
 (() => {
 'use strict';
@@ -101,6 +102,8 @@ let points = [];      // 마일리지 내역 { id, name, cid, qid, type, amount(
 let ptArmed = '';     // 지우기를 한 번 누른 마일리지 줄
 let gallery = [];     // 갤러리 사진 { id, cid, tid, name, caption, w, h, bytes, pub(Y/N), order, by, at } (서버 crm 응답에 함께 옴)
 let quotes = [];      // 견적 요약 { id, no, cid, title, total, status, at } (견적 앱 assets/quote.js, 서버 crm 응답에 함께 옴)
+let cancels = null;   // 취소 접수 목록. 서버가 예전 판이면 null (그때는 단계만 취소로 바꿈)
+let cxEdit = false;   // 취소 접수·고치기 칸을 열었는지
 let msg = '', busy = false, started = false, loaded = false;
 let host = null, summaryEl = null, bound = false;
 let view = 'list';    // list | detail | new | import | report | points
@@ -197,7 +200,7 @@ const recentDone = c => { const t = Date.parse(String(c.stageAt || c.updatedAt |
 // ─────────── 화면 ───────────
 function syncHash() {
   if (!host) return;
-  try { history.replaceState(null, '', '#customers' + (view === 'detail' && cur ? '/' + encodeURIComponent(cur) + (dtab === 'gallery' ? '/gallery' : '') : view === 'points' ? '/points' : '')); } catch (e) {}
+  try { history.replaceState(null, '', '#customers' + (view === 'detail' && cur ? '/' + encodeURIComponent(cur) + (dtab === 'gallery' ? '/gallery' : '') : view === 'points' ? '/points' : view === 'cancel' ? '/cancel' : '')); } catch (e) {}
 }
 
 function render() {
@@ -205,7 +208,7 @@ function render() {
   if (!host) return;
   if (view === 'detail' && !byId(cur) && loaded && !busy) { view = 'list'; cur = null; }
   syncHash();
-  const body = view === 'detail' ? detailHtml(byId(cur)) : view === 'new' ? formPage(null) : view === 'import' ? importHtml() : view === 'report' ? reportHtml() : view === 'points' ? pointsPage() : listHtml();
+  const body = view === 'detail' ? detailHtml(byId(cur)) : view === 'new' ? formPage(null) : view === 'import' ? importHtml() : view === 'report' ? reportHtml() : view === 'points' ? pointsPage() : view === 'cancel' ? cxPage() : listHtml();
   const foot = msg ? `<p class="ck-msg err" role="status">${esc(msg)}</p>` : busy ? '<p class="ck-msg">저장하는 중</p>' : !shared() ? '<p class="ck-msg">이 브라우저에만 저장됩니다</p>' : '';
   const keep = host.querySelector('.ck-body'); const top = keep ? keep.scrollTop : 0;
   host.innerHTML = `<div class="ck crm"><div class="ck-body">${body}</div>${foot}</div>`;
@@ -218,7 +221,7 @@ function listHtml() {
       <span class="lb">${t.name}</span><span class="v">${s.tier[t.key]}</span>
       <span class="sub">${s.entered[t.key] ? `이번 주 +${s.entered[t.key]}` : esc(t.hint)}</span></button>`;
   // 취소는 고객문의 바로 옆에. 진행 단계가 아니라서 아래 단계 줄에는 넣지 않음
-  const metrics = `<div class="crm-ms">${[TIERS[0], { key: 'end', name: '취소', hint: '취소 · 보류' }, ...TIERS.slice(1)].map(metric).join('')}
+  const metrics = `<div class="crm-ms">${[TIERS[0], { key: 'end', name: '취소', hint: cxOpen().length ? `처리 중 ${cxOpen().length}` : '취소 · 보류' }, ...TIERS.slice(1)].map(metric).join('')}
     <button class="crm-m${s.flagged ? ' warn' : ''}" data-flag><span class="lb">확인 필요</span><span class="v">${s.flagged}</span><span class="sub">지연 · 사양 미정</span></button></div>`;
 
   // 세 층위(고객문의·구매진행중·구매완료)를 색으로 나눔. 색은 text.css 의 --tc (t-inq·t-buy·t-done)
@@ -249,6 +252,7 @@ function listHtml() {
   }).join('');
   const ended = customers.filter(c => c.stage === END && matches(c)).sort(byStage);
   const endSec = !ui.stage ? `<section class="ck-group crm-end t-end"><h2 class="sec-h ko"><span>취소<small>취소 · 보류</small></span><span class="n">${ended.length}</span></h2>
+    ${cxReady() ? `<button class="pj-btn cx-go" data-go="cancel">취소 처리 현황${cxOpen().length ? ` <i class="crm-badge">처리 중 ${cxOpen().length}</i>` : ''}</button>` : ''}
     ${!ended.length ? `<p class="ck-none">${filt ? '조건에 맞는 고객이 없습니다.' : '취소된 건이 없습니다.'}</p>` : ui.end || ui.q ? `<ol class="crm-rows">${ended.map(rowHtml).join('')}</ol>` : '<button class="crm-more" data-end>취소된 건 보기</button>'}</section>` : '';
 
   const empty = loaded && !customers.length ? `<div class="crm-empty"><p>아직 고객이 없습니다. 매주 쓰던 주간 보고를 붙여넣으면 고객별로 나눠 한 번에 들어갑니다.</p><button class="pj-btn pri" data-go="import">주간 보고 붙여넣기</button></div>` : '';
@@ -263,7 +267,7 @@ function rowHtml(c) {
     <span class="st">${esc(stName(c.stage))}</span>
     <span class="mn"><span class="nm">${nameHtml(c)}${c.info || (!c.name && c.phone) ? `<small>${esc([!c.name && c.phone, c.info].filter(Boolean).join(' · '))}</small>` : ''}</span>
       ${c.item ? `<span class="it">${esc(c.item)}</span>` : ''}
-      ${c.memo ? `<span class="me">${esc(c.memo)}</span>` : ''}</span>
+      ${c.memo ? `<span class="me">${esc(c.memo)}</span>` : ''}${cxLine(c)}</span>
     <span class="rt">${c.flag ? `<span class="fl">${esc(c.flag)}</span>` : ''}<span class="ow">${esc([galleryOf(c.id).length ? '사진 ' + galleryOf(c.id).length : '', c.owner, when].filter(Boolean).join(' · '))}</span></span>
   </button></li>`;
 }
@@ -328,7 +332,7 @@ function detailHtml(c) {
   </div>
   ${detailTabs(c)}
   ${dtab === 'gallery' ? galleryHtml(c) : `${stepper(c)}
-  ${formHtml(c)}
+  ${c.stage === END || cxEdit ? cxHtml(c) + formHtml(c) : formHtml(c) + cxHtml(c)}
   ${pointsHtml(c)}
   ${quotesHtml(c)}
   <section class="ck-group"><h2 class="sec-h ko"><span>기록<small>단계, 현재 상황, 확인 필요가 바뀔 때마다 남습니다</small></span><span class="n">${hist.length || ''}</span></h2>${histHtml}</section>`}`;
@@ -555,6 +559,146 @@ function quotesHtml(c) {
     <button class="crm-more" data-quote-new="${esc(c.id)}">+ 이 고객 건으로 견적 만들기</button></section>`;
 }
 
+// ─────────── 취소 처리 (2026-12-22) ───────────
+// 접수 → 해당하는 단계만 체크 → 완료, 또는 철회. 단계와 금액은 서버(Code.gs cancelSteps_)가 계산해 주고 여기서는 그리기만 함
+// 사유·환불 방식은 Code.gs 의 CANCEL_REASONS·CANCEL_METHODS 와 같게
+const CX_REASONS = ['단순 변심', '납기 지연', '가격 · 예산', '사양 · 사이즈', '다른 제품 구매', '재고 없음 · 단종', '개인 사정', '기타'];
+const CX_METHODS = ['미정', '계좌 이체', '카드 취소', '현금', '환불 없음'];
+const cxReady = () => shared() && Array.isArray(cancels);   // 서버가 새 판일 때만
+const cxOf = cid => (cancels || []).find(x => x.cid === cid && x.state !== '철회');
+const cxOpen = () => (cancels || []).filter(x => x.state === '진행중' && byId(x.cid));
+const cxDue = f => Math.max(0, +digits(f.elements.namedItem('recv').value) - +digits(f.elements.namedItem('fee').value));
+
+/** 목록 줄에 붙는 한 줄 요약 */
+function cxLine(c) {
+  const x = c.stage === END && cxOf(c.id); if (!x) return '';
+  const done = x.steps.filter(s => s.done).length;
+  const t = x.state === '완료' ? ['처리 완료', x.reason] : [`처리 중 ${done}/${x.steps.length}`, x.reason, x.left ? '남은 환불 ' + wonFull(x.left) : ''];
+  return `<span class="cx-line${x.state === '완료' ? '' : ' on'}">${esc(t.filter(Boolean).join(' · '))}</span>`;
+}
+
+function cxForm(c, x) {
+  const paid = quotes.filter(q => q.cid === c.id).reduce((m, q) => m + (+q.recv || 0), 0) || +c.amount || 0;
+  const v = x || { reason: CX_REASONS[0], detail: '', reqAt: ymd(new Date()), method: '미정', owner: c.owner || me(), recv: paid, fee: 0 };
+  const opt = (list, sel) => list.map(o => `<option value="${esc(o)}"${o === sel ? ' selected' : ''}>${esc(o)}</option>`).join('');
+  const ms = members(); if (v.owner && !ms.includes(v.owner)) ms.push(v.owner);
+  const n = a => (+a || 0).toLocaleString('ko-KR');
+  return `<form class="pj-form cx-form" autocomplete="off">
+    <label><span>취소 사유</span><select name="reason">${opt(CX_REASONS, v.reason)}</select></label>
+    <label><span>요청일</span><input name="reqAt" type="date" value="${esc(v.reqAt)}" required></label>
+    <label><span>환불 방식</span><select name="method">${opt(CX_METHODS, v.method)}</select></label>
+    <label><span>담당</span><select name="owner"><option value="">없음</option>${opt(ms, v.owner)}</select></label>
+    <label><span>받은 금액 (원, 마일리지 제외)</span><input name="recv" value="${n(v.recv)}" inputmode="numeric"></label>
+    <label><span>공제액 (원)</span><input name="fee" value="${n(v.fee)}" inputmode="numeric"></label>
+    <p class="cx-due">환불 예정액 <b data-cxdue>${wonFull(Math.max(0, v.recv - v.fee))}</b></p>
+    <label class="wide"><span>내용</span><textarea name="detail" rows="2" maxlength="1000" placeholder="고객이 말한 이유, 공제 근거, 환불 약속일">${esc(v.detail)}</textarea></label>
+    <div class="pj-fbtn"><button type="submit" class="pri"${busy ? ' disabled' : ''}>${x ? '저장' : '취소 접수'}</button><button type="button" data-cx="formclose">닫기</button>
+      ${x || c.stage === END ? '' : '<button type="button" data-cx="plain">접수 없이 단계만 취소로</button>'}</div></form>`;
+}
+
+function cxHtml(c) {
+  if (!cxReady()) return '';
+  const x = cxOf(c.id), old = cancels.filter(o => o.cid === c.id && o.state === '철회');
+  const oldHtml = old.length ? `<p class="crm-phint">${old.map(o => `${fmtDay(o.reqAt)} ${esc(o.reason)} 취소 접수 → ${fmtDay(o.closedAt)} 철회${o.closedBy ? ' (' + esc(o.closedBy) + ')' : ''}`).join('<br>')}</p>` : '';
+  const sec = (sub, n, body) => `<section class="ck-group cx t-end"><h2 class="sec-h ko"><span>취소 처리<small>${sub}</small></span><span class="n">${n}</span></h2>${body}${oldHtml}</section>`;
+  if (!x) {
+    if (cxEdit) return sec('접수하면 단계가 취소로 바뀌고 처리할 일이 정리됩니다', '', cxForm(c, null));
+    if (c.stage === END) return sec('취소 접수 기록이 없습니다', '', '<button class="crm-more" data-cx="form">취소 접수 기록 남기기</button>');
+    return oldHtml ? sec('', '', '') : '';
+  }
+  const live = x.state === '진행중', dis = busy ? ' disabled' : '';
+  const done = x.steps.filter(s => s.done).length;
+  const ACT = {
+    mile: s => [s.n > 0 ? `적립 ${wonFull(s.n)} 회수` : `사용한 ${wonFull(-s.n)} 돌려주기`, s.n > 0 ? '이 건으로 쌓인 마일리지를 잔액에서 뺍니다' : '이 건에 쓴 마일리지를 잔액에 다시 넣습니다'],
+    quote: s => [`견적 ${s.n}건 취소로`, '연결된 견적의 상태를 취소로 바꿉니다'],
+    portal: s => [`공개 ${s.n}건 끝내기`, '고객 포털에서 이 건의 견적이 보이지 않게 합니다'],
+  };
+  const HINT = {
+    refund: s => `${x.method} · 환불 예정 ${wonFull(x.due)}${s.n ? ` · 견적에 적은 환불 ${wonFull(s.n)}` : ''}. 견적 지불 현황에 '환불' 줄로 적으면 자동으로 체크됩니다`,
+    receipt: () => '현금영수증 · 세금계산서 · 카드 전표 취소', order: () => '공급처 발주 취소, 이미 들어온 물건은 재고로', notify: () => '취소 확인과 환불 일정 안내',
+  };
+  const rows = x.steps.map(s => {
+    const who = s.at ? `${esc(s.by)} ${esc(fmtDay(s.at))}` : s.done ? '확인됨' : '';
+    const act = !s.done && ACT[s.k] ? ACT[s.k](s) : null;
+    const hint = act ? act[1] : HINT[s.k] ? HINT[s.k](s) : '';
+    const nm = `<span class="nm">${esc(s.name)}${hint ? `<small>${esc(hint)}</small>` : ''}</span>`;
+    return `<li class="${s.done ? 'done' : ''}">${s.manual ? `<label><input type="checkbox" data-cxstep="${s.k}"${s.done ? ' checked' : ''}${live && !busy ? '' : ' disabled'}>${nm}</label>`
+      : `<div><input type="checkbox"${s.done ? ' checked' : ''} disabled aria-label="${esc(s.name)}">${nm}</div>`}
+      ${act && live ? `<button class="pj-btn" data-cx="${s.k}"${dis}>${esc(act[0])}</button>` : `<span class="by">${who}</span>`}</li>`;
+  }).join('');
+  const money = [['받은 금액', x.recv], ['공제액', x.fee], ['환불 예정액', x.due], ['남은 환불', x.left]];
+  return sec(`${esc(x.reason)}<i class="dot">·</i>${fmtDay(x.reqAt)} 요청<i class="dot">·</i>${esc(x.prev)} 단계에서 접수${x.owner ? `<i class="dot">·</i>담당 ${esc(x.owner)}` : ''}`,
+    x.state === '완료' ? '완료' : `${done}/${x.steps.length}`,
+    cxEdit && live ? cxForm(c, x) : `<div class="crm-pbal">${money.map(([l, v]) => `<div><span class="lb">${l}</span><span class="s">${wonFull(v)}</span></div>`).join('')}</div>
+    ${x.detail ? `<p class="cx-detail">${esc(x.detail)}</p>` : ''}
+    <ul class="cx-steps">${rows}</ul>
+    <div class="cx-btn">${live ? `<button class="pj-btn pri" data-cx="close"${done < x.steps.length || busy ? ' disabled' : ''}>처리 완료</button><button class="pj-btn" data-cx="form"${dis}>접수 내용 고치기</button>`
+      : `<span class="by">${esc(x.closedBy)} ${esc(fmtDay(x.closedAt))} 완료</span><button class="pj-btn" data-cx="reopen"${dis}>다시 열기</button>`}
+      <button class="pj-btn" data-cx="revert"${dis}>취소 철회</button></div>`);
+}
+
+/** 취소 처리 현황 (#customers/cancel) */
+function cxPage() {
+  const back = '<div class="pj-head"><button class="pj-back" data-go="list"><span aria-hidden="true">←</span> 고객 목록</button></div>';
+  if (!cxReady()) return `${back}<p class="ck-none">${!loaded ? '불러오는 중입니다.' : shared() ? 'Apps Script를 새 버전으로 배포해야 취소 처리를 쓸 수 있습니다.' : '회사 구글 계정으로 로그인해야 쓸 수 있습니다.'}</p>`;
+  const all = cancels.filter(x => x.state !== '철회' && byId(x.cid)), open = cxOpen(), year = String(new Date().getFullYear());
+  const thisYear = all.filter(x => String(x.reqAt).slice(0, 4) === year);
+  const left = open.reduce((m, x) => m + (+x.left || 0), 0);
+  const by = CX_REASONS.map(r => [r, thisYear.filter(x => x.reason === r).length]).filter(r => r[1]).sort((a, b) => b[1] - a[1]);
+  const max = by.length ? by[0][1] : 1;
+  const part = (name, sub, list, none) => `<section class="ck-group t-end"><h2 class="sec-h ko"><span>${name}${sub ? `<small>${sub}</small>` : ''}</span><span class="n">${list.length}</span></h2>
+    ${list.length ? `<ol class="crm-rows">${list.map(rowHtml).join('')}</ol>` : `<p class="ck-none">${none}</p>`}</section>`;
+  const of = st => all.filter(x => x.state === st).sort((a, b) => String(b.reqAt).localeCompare(String(a.reqAt))).map(x => byId(x.cid));
+  const bare = customers.filter(c => c.stage === END && !cxOf(c.id)).sort(byStage);
+  return `${back}<div class="crm-week"><div><h2>취소 처리</h2><p>처리 중 ${open.length}건<i class="dot">·</i>남은 환불 ${wonFull(left)}<i class="dot">·</i>${year}년 접수 ${thisYear.length}건</p></div></div>
+    ${by.length ? `<ul class="cx-bars" aria-label="${year}년 취소 사유">${by.map(([r, n]) => `<li><span>${esc(r)}</span><i style="width:${Math.round(n / max * 100)}%"></i><b>${n}</b></li>`).join('')}</ul>` : ''}
+    ${part('처리 중', '', of('진행중'), '처리 중인 취소가 없습니다.')}
+    ${bare.length ? part('접수 기록 없음', '단계만 취소로 둔 건. 보류도 여기에 있습니다', bare, '') : ''}
+    ${part('처리 완료', '', of('완료'), '아직 완료한 취소가 없습니다.')}`;
+}
+
+/** 고객 건 칸을 고치던 중이면 먼저 저장 (취소 처리로 다시 그려질 때 사라지지 않게) */
+async function flushForm(c) {
+  const f = host.querySelector('.crm-form'); if (!f || !c) return true;
+  const a = pickFields(formData(f)), b = pickFields(c);
+  a.stage = b.stage;
+  return FIELDS.every(k => a[k] === b[k]) || !!(await run('update', Object.assign({ id: c.id }, a)));
+}
+
+async function runCancel(op, d) {
+  busy = true; msg = ''; render();
+  let ok = true;
+  try {
+    const j = await MR.post(Object.assign({ action: 'cancel', op }, d));
+    customers = j.customers || []; logs = j.crmLogs || []; quotes = j.quotes || quotes; points = j.points || points; cancels = j.cancels || []; gallery = j.gallery || gallery; loaded = true;
+    saveCache();
+  } catch (e) {
+    msg = /unknown action/.test(e.message) ? 'Apps Script를 새 버전으로 배포해야 취소를 처리할 수 있습니다' : '취소를 저장하지 못했습니다. ' + e.message;
+    ok = false;
+  }
+  busy = false;
+  return ok;
+}
+
+async function onCancel(k) {
+  const c = byId(cur); if (!c || busy) return;
+  if (k === 'formclose') { cxEdit = false; dirty = false; render(); return; }
+  if (!(await flushForm(c))) { render(); return; }
+  dirty = false;
+  const x = cxOf(c.id);
+  if (k === 'form') {
+    cxEdit = true; render();
+    const s = host.querySelector('.cx'); if (s) s.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    return;
+  }
+  if (k === 'plain') { cxEdit = false; await run('update', Object.assign({}, byId(cur), { stage: END })); render(); return; }
+  if (!x) return;
+  if (k === 'revert' && !confirm(`취소를 철회하고 '${x.prev}' 단계로 되돌릴까요? 이 취소로 바꾼 견적 상태와 마일리지 정리도 되돌립니다. 끝낸 고객 포털 공개는 견적에서 다시 공개해야 합니다.`)) return;
+  if (k === 'portal' && !confirm('고객 포털 공개를 끝낼까요? 고객이 이 건의 견적을 더 이상 볼 수 없습니다.')) return;
+  await runCancel(k, { id: x.id });
+  render();
+}
+
 // ─── 주간 보고 붙여넣기 ───
 function importHtml() {
   const head = `<div class="pj-head"><button class="pj-back" data-go="list"><span aria-hidden="true">←</span> 고객 목록</button>
@@ -706,7 +850,7 @@ function renderSummary() {
 }
 
 // ─────────── 저장 ───────────
-const saveCache = () => ls.set(K_CACHE(), JSON.stringify({ customers, logs, quotes, points, gallery }));
+const saveCache = () => ls.set(K_CACHE(), JSON.stringify({ customers, logs, quotes, points, gallery, cancels }));
 function readLocal() {
   const d = readJson(K_LOCAL, {}); customers = d.customers || []; logs = d.logs || []; points = d.points || [];
   // 로그인 전에는 견적 앱이 이 브라우저에 둔 견적에서 요약을 만듦
@@ -718,7 +862,7 @@ async function load() {
   if (!shared()) { readLocal(); loaded = true; if (!dirty) render(); else renderSummary(); return; }
   try {
     const j = await MR.get({ action: 'crm' });
-    customers = j.customers || []; logs = j.crmLogs || []; quotes = j.quotes || []; points = j.points || []; gallery = j.gallery || gallery; loaded = true;
+    customers = j.customers || []; logs = j.crmLogs || []; quotes = j.quotes || []; points = j.points || []; cancels = j.cancels || null; gallery = j.gallery || gallery; loaded = true;
     saveCache(); msg = '';
   } catch (e) {
     msg = /unknown action/.test(e.message) ? 'Apps Script를 새 버전으로 배포해야 고객관리를 쓸 수 있습니다' : '고객 목록을 불러오지 못했습니다. ' + e.message;
@@ -753,7 +897,7 @@ async function run(op, d) {
     if (shared()) {
       const body = op === 'bulk' ? { rows: d.rows.map(r => Object.assign({ id: r.id || '' }, pickFields(r))) } : op === 'delete' ? { id: d.id } : Object.assign({ id: d.id || '' }, pickFields(d));
       const j = await MR.post(Object.assign({ action: 'crm', op }, body));
-      customers = j.customers || []; logs = j.crmLogs || []; quotes = j.quotes || quotes; points = j.points || points; gallery = j.gallery || gallery; loaded = true;
+      customers = j.customers || []; logs = j.crmLogs || []; quotes = j.quotes || quotes; points = j.points || points; cancels = j.cancels || null; gallery = j.gallery || gallery; loaded = true;
       saveCache();
       out = j.saved || true;
     } else {
@@ -777,7 +921,7 @@ async function runPoint(op, d) {
   try {
     if (shared()) {
       const j = await MR.post(Object.assign({ action: 'point', op }, d));
-      customers = j.customers || customers; logs = j.crmLogs || logs; quotes = j.quotes || quotes; points = j.points || []; gallery = j.gallery || gallery; loaded = true;
+      customers = j.customers || customers; logs = j.crmLogs || logs; quotes = j.quotes || quotes; points = j.points || []; cancels = j.cancels || null; gallery = j.gallery || gallery; loaded = true;
       saveCache();
     } else if (op === 'delete') { points = points.filter(p => p.id !== d.id); writeLocal(); }
     else {
@@ -800,6 +944,7 @@ async function runPoint(op, d) {
 function go(v, id, tab) {
   if (v !== 'detail' || id !== cur) { gViewer = null; galMsg = ''; }
   dtab = v === 'detail' ? (tab || (id === cur ? dtab : 'info')) : 'info';
+  if (v !== 'detail' || id !== cur) cxEdit = false;
   view = v; cur = id || null; dirty = false; msg = '';
   if (v !== 'new') preset = null;
   if (v !== 'import') { draft = null; }
@@ -851,6 +996,7 @@ async function onClick(e) {
     if (n) { n.value = fn.dataset.fillname; n.setCustomValidity(''); dirty = true; dupHint(f); }
     return;
   }
+  const cx = t.closest('[data-cx]'); if (cx) { onCancel(cx.dataset.cx); return; }
   const g = t.closest('[data-go]'); if (g) { go(g.dataset.go); return; }
   // 견적 묶음: 주소를 바꾸면 shell.js 가 견적 패널을 엶
   const qo = t.closest('[data-quote]'); if (qo) { location.hash = '#quote/' + encodeURIComponent(qo.dataset.quote); return; }
@@ -882,6 +1028,8 @@ async function onClick(e) {
   const step = t.closest('[data-step]');
   if (step && view === 'detail') {
     const c = byId(cur), f = host.querySelector('.crm-form'); if (!c || !f || busy) return;
+    if (step.dataset.step === END && cxReady()) { if (c.stage !== END) onCancel('form'); return; }   // 바로 바꾸지 않고 취소 접수 칸을 엶
+    if (c.stage === END && cxOf(c.id) && !confirm(`취소를 철회하고 '${step.dataset.step}' 단계로 옮길까요? 이 취소로 바꾼 견적 상태와 마일리지 정리도 되돌립니다. 끝낸 고객 포털 공개는 견적에서 다시 공개해야 합니다.`)) return;
     const d = Object.assign({ id: c.id }, formData(f), { stage: step.dataset.step });
     if (await run('update', d)) dirty = false;
     render();
@@ -936,6 +1084,16 @@ function onInput(e) {
     if (t.name === 'amount') { const neg = /^\s*-/.test(t.value), n = t.value.replace(/[^\d]/g, ''); t.value = (neg ? '-' : '') + (n ? (+n).toLocaleString('ko-KR') : ''); }
     return;
   }
+  const cf = t.closest('.cx-form');
+  if (cf) {
+    dirty = true;
+    if (t.name === 'recv' || t.name === 'fee') {
+      const n = digits(t.value); t.value = n ? (+n).toLocaleString('ko-KR') : '';
+      cf.querySelector('[data-cxdue]').textContent = wonFull(cxDue(cf));
+      cf.elements.namedItem('fee').setCustomValidity('');
+    }
+    return;
+  }
   if (t.closest('.crm-paste')) { pasted = t.value; return; }
   if (t.closest('.crm-form')) {
     dirty = true;
@@ -950,6 +1108,11 @@ function onInput(e) {
 function onChange(e) {
   const t = e.target;
   if (t.name === 'gup' && t.files) { galUpload(t.files); t.value = ''; return; }
+  if (t.dataset && t.dataset.cxstep) {
+    const c = byId(cur), x = c && cxOf(c.id), k = t.dataset.cxstep, on = t.checked; if (!x || busy) return;
+    flushForm(c).then(async ok => { if (ok) { dirty = false; await runCancel('step', { id: x.id, k, on }); } render(); });
+    return;
+  }
   if (t.dataset && t.dataset.gpub) { galOp('pub', { fid: t.dataset.gpub, on: t.checked }); return; }
   if (t.dataset && t.dataset.gcap != null) {
     const x = gallery.find(z => z.id === t.dataset.gcap), v = t.value.replace(/\s+/g, ' ').trim();
@@ -1004,6 +1167,19 @@ async function onSubmit(e) {
     if (ok) { const a = host.querySelector('.crm-pt-form [name=amount]'); if (a) a.focus(); }
     return;
   }
+  if (f.classList.contains('cx-form')) {
+    const c = byId(cur); if (!c) return;
+    const v = k => f.elements.namedItem(k).value, fee = f.elements.namedItem('fee');
+    if (+digits(v('fee')) > +digits(v('recv'))) { fee.setCustomValidity('공제액이 받은 금액보다 큽니다'); fee.reportValidity(); return; }
+    const d = { reason: v('reason'), detail: v('detail'), reqAt: v('reqAt'), method: v('method'), owner: v('owner'), recv: digits(v('recv')), fee: digits(v('fee')) };
+    const x = cxOf(c.id);
+    // 실패하면 적은 내용을 잃지 않게 칸을 그대로 되살림
+    const ok = await flushForm(c) && await runCancel(x ? 'update' : 'open', Object.assign(x ? { id: x.id } : { cid: c.id }, d));
+    if (ok) { cxEdit = false; dirty = false; }
+    render();
+    if (!ok) { const nf = host.querySelector('.cx-form'); if (nf) { Object.keys(d).forEach(k => { nf.elements.namedItem(k).value = k === 'recv' || k === 'fee' ? (+d[k] || 0).toLocaleString('ko-KR') : d[k]; }); nf.querySelector('[data-cxdue]').textContent = wonFull(cxDue(nf)); } }
+    return;
+  }
   if (f.classList.contains('crm-form')) {
     const d = formData(f);
     if (!d.name && !digits(d.phone) && !d.info) {
@@ -1054,21 +1230,21 @@ window.MYRUBI_CRM = {
       });
     }
     started = true;
-    if (shared()) { const c = readJson(K_CACHE(), null); if (c) { customers = c.customers || []; logs = c.logs || []; quotes = c.quotes || []; points = c.points || []; gallery = c.gallery || []; } }
+    if (shared()) { const c = readJson(K_CACHE(), null); if (c) { customers = c.customers || []; logs = c.logs || []; quotes = c.quotes || []; points = c.points || []; gallery = c.gallery || []; cancels = c.cancels || null; } }
     else readLocal();
     render(); load();
   },
   /** 패널 안에 붙이기. id 를 주면 그 고객을 바로 엶, 층위 key(inq·end·buy·done·flag)면 그 구역으로 */
   mount(el, arg) {
     host = el; bind();
-    view = 'list'; cur = null; dirty = false; draft = null; msg = ''; dtab = 'info'; gViewer = null;
+    view = 'list'; cur = null; dirty = false; draft = null; msg = ''; dtab = 'info'; gViewer = null; cxEdit = false;
     // 'ID/gallery' 면 그 고객의 갤러리 탭
     const isSec = k => k === 'end' || k === 'flag' || TIERS.some(t => t.key === k);
     const sub = String(arg || '').split('/');
     if (sub[1] === 'gallery') { arg = sub[0]; dtab = 'gallery'; }
-    if (arg === 'points') { view = 'points'; }
+    if (arg === 'points' || arg === 'cancel') { view = arg; }
     else if (arg && byId(arg)) { view = 'detail'; cur = arg; }
-    else if (arg && arg !== 'points' && !isSec(arg)) { view = 'detail'; cur = arg; }   // 아직 안 불러온 고객 id
+    else if (arg && !isSec(arg)) { view = 'detail'; cur = arg; }   // 아직 안 불러온 고객 id
     render();
     if (arg && isSec(arg)) {
       // 그 사이 다시 그려질 수 있어 누를 때 버튼을 찾음
