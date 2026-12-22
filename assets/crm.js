@@ -21,7 +21,8 @@ const ALL = '*';
 
 // 상담 10단계 + 종료. Code.gs 의 CRM_STAGES 와 같게
 const STAGES = ['문의', '상담', '견적', '계약금', '예약금', '발주', '입고', '조립', '출고', '루비케어'];
-const END = '종료';
+const END = '종료';           // 시트에는 '종료'로 저장하고 화면에는 '취소'로 보임 (취소·보류된 건)
+const stName = st => st === END ? '취소' : st;
 const ALL_STAGES = STAGES.concat(END);
 const TIERS = [
   { key: 'inq',  name: '고객문의',   stages: ['문의', '상담', '견적'],                hint: '문의 · 상담 · 견적' },
@@ -173,6 +174,9 @@ function stats() {
   const flagged = live.filter(c => c.flag && tierOf(c.stage) !== 'done').length;
   const deposit = live.filter(c => tierOf(c.stage) === 'buy').reduce((m, c) => m + (+c.amount || 0), 0);
   const people = new Set(live.map(personKey)).size;
+  // 취소: 이번 주에 취소로 옮긴 건은 stageAt 으로 셈
+  const gone = customers.filter(c => c.stage === END);
+  tier.end = gone.length; entered.end = gone.filter(c => String(c.stageAt || '') >= wk.start).length;
   return { wk, tier, entered, stage, flagged, deposit, fresh, moved, total: live.length, people, ended: customers.length - live.length };
 }
 
@@ -213,7 +217,8 @@ function listHtml() {
   const metric = t => `<button class="crm-m t-${t.key}" data-tier="${t.key}">
       <span class="lb">${t.name}</span><span class="v">${s.tier[t.key]}</span>
       <span class="sub">${s.entered[t.key] ? `이번 주 +${s.entered[t.key]}` : esc(t.hint)}</span></button>`;
-  const metrics = `<div class="crm-ms">${TIERS.map(metric).join('')}
+  // 취소는 고객문의 바로 옆에. 진행 단계가 아니라서 아래 단계 줄에는 넣지 않음
+  const metrics = `<div class="crm-ms">${[TIERS[0], { key: 'end', name: '취소', hint: '취소 · 보류' }, ...TIERS.slice(1)].map(metric).join('')}
     <button class="crm-m${s.flagged ? ' warn' : ''}" data-flag><span class="lb">확인 필요</span><span class="v">${s.flagged}</span><span class="sub">지연 · 사양 미정</span></button></div>`;
 
   // 세 층위(고객문의·구매진행중·구매완료)를 색으로 나눔. 색은 text.css 의 --tc (t-inq·t-buy·t-done)
@@ -243,8 +248,8 @@ function listHtml() {
       ${list.length ? `<ol class="crm-rows">${list.map(rowHtml).join('')}</ol>` : `<p class="ck-none">${filt ? '조건에 맞는 고객이 없습니다.' : '해당 고객이 없습니다.'}</p>`}${more}</section>`;
   }).join('');
   const ended = customers.filter(c => c.stage === END && matches(c)).sort(byStage);
-  const endSec = ended.length && !ui.stage ? `<section class="ck-group crm-end"><h2 class="sec-h ko"><span>종료<small>취소 · 보류</small></span><span class="n">${ended.length}</span></h2>
-    ${ui.end ? `<ol class="crm-rows">${ended.map(rowHtml).join('')}</ol>` : '<button class="crm-more" data-end>종료된 건 보기</button>'}</section>` : '';
+  const endSec = !ui.stage ? `<section class="ck-group crm-end t-end"><h2 class="sec-h ko"><span>취소<small>취소 · 보류</small></span><span class="n">${ended.length}</span></h2>
+    ${!ended.length ? `<p class="ck-none">${filt ? '조건에 맞는 고객이 없습니다.' : '취소된 건이 없습니다.'}</p>` : ui.end || ui.q ? `<ol class="crm-rows">${ended.map(rowHtml).join('')}</ol>` : '<button class="crm-more" data-end>취소된 건 보기</button>'}</section>` : '';
 
   const empty = loaded && !customers.length ? `<div class="crm-empty"><p>아직 고객이 없습니다. 매주 쓰던 주간 보고를 붙여넣으면 고객별로 나눠 한 번에 들어갑니다.</p><button class="pj-btn pri" data-go="import">주간 보고 붙여넣기</button></div>` : '';
   const loading = !loaded && !customers.length ? '<p class="ck-none">고객 목록을 불러오는 중입니다.</p>' : '';
@@ -255,7 +260,7 @@ function rowHtml(c) {
   const t = tierOf(c.stage);
   const when = fmtDay(c.updatedAt || c.createdAt);
   return `<li><button class="crm-row t-${t}" data-open="${esc(c.id)}">
-    <span class="st">${esc(c.stage)}</span>
+    <span class="st">${esc(stName(c.stage))}</span>
     <span class="mn"><span class="nm">${nameHtml(c)}${c.info || (!c.name && c.phone) ? `<small>${esc([!c.name && c.phone, c.info].filter(Boolean).join(' · '))}</small>` : ''}</span>
       ${c.item ? `<span class="it">${esc(c.item)}</span>` : ''}
       ${c.memo ? `<span class="me">${esc(c.memo)}</span>` : ''}</span>
@@ -269,12 +274,12 @@ function stepper(c) {
     `<div class="crm-tier t-${t.key}">${t.stages.map(st => {
       const i = stageIdx(st), ci = stageIdx(c.stage);
       return `<button type="button" data-step="${esc(st)}" class="${st === c.stage ? 'on' : ci >= 0 && i < ci ? 'past' : ''}"${busy ? ' disabled' : ''}>${esc(st)}</button>`;
-    }).join('')}</div>`).join('')}</div>`;
+    }).join('')}</div>`).join('')}<div class="crm-tier t-end"><button type="button" data-step="${END}" class="${c.stage === END ? 'on' : ''}"${busy ? ' disabled' : ''}>취소</button></div></div>`;
 }
 
 function formHtml(c) {
   const v = c || Object.assign({ name: '', phone: '', info: '', group: ui.group !== ALL ? ui.group : GROUPS[0], item: '', stage: '문의', memo: '', flag: '', owner: me(), amount: '' }, preset || {});
-  const opt = (list, sel, blank) => (blank != null ? `<option value="">${blank}</option>` : '') + list.map(x => `<option${x === sel ? ' selected' : ''}>${esc(x)}</option>`).join('');
+  const opt = (list, sel, blank) => (blank != null ? `<option value="">${blank}</option>` : '') + list.map(x => `<option value="${esc(x)}"${x === sel ? ' selected' : ''}>${esc(stName(x))}</option>`).join('');
   const ms = members(); if (v.owner && !ms.includes(v.owner)) ms.push(v.owner);
   return `<form class="pj-form crm-form" autocomplete="off">
     <label><span>고객명</span><input name="name" value="${esc(v.name)}" maxlength="40" placeholder="모르면 비워 두기 (이름 미확인)"></label>
@@ -304,12 +309,12 @@ function detailHtml(c) {
   const others = customers.filter(x => samePerson(c, x));
   const bal = c.name ? balanceOf(c.name) : 0;
   const tel = c.phone ? `<a class="crm-tel" href="tel:${esc(c.phone.replace(/[^\d+]/g, ''))}">${esc(c.phone)}</a><i class="dot">·</i>` : '';
-  const meta = [c.group, tier ? tier.name : '종료', c.stageAt ? `${fmtDay(c.stageAt)}부터 ${c.stage}` : '', c.amount ? '계약금 ' + won(c.amount) : '', bal ? '마일리지 ' + wonFull(bal) : '', c.owner ? '담당 ' + c.owner : '']
+  const meta = [c.group, tier ? tier.name : '취소', c.stageAt ? `${fmtDay(c.stageAt)}부터 ${stName(c.stage)}` : '', c.amount ? '계약금 ' + won(c.amount) : '', bal ? '마일리지 ' + wonFull(bal) : '', c.owner ? '담당 ' + c.owner : '']
     .filter(Boolean).map(esc).join('<i class="dot">·</i>');
   const hist = logsOf(c.id);
   const histHtml = hist.length ? `<ol class="crm-log">${hist.map((l, i) => {
     const prev = hist[i + 1];
-    const moved = prev && prev.stage !== l.stage ? `${esc(prev.stage)} → ${esc(l.stage)}` : esc(l.stage);
+    const moved = prev && prev.stage !== l.stage ? `${esc(stName(prev.stage))} → ${esc(stName(l.stage))}` : esc(stName(l.stage));
     return `<li><span class="at">${esc(fmtDay(l.at))}<small>${esc(String(l.at).slice(11, 16))}</small></span><span class="st">${moved}</span>
       <span class="tx">${esc(l.memo)}${l.flag ? `<span class="fl">${esc(l.flag)}</span>` : ''}</span><span class="by">${esc(l.by)}</span></li>`;
   }).join('')}</ol>` : '<p class="ck-none">아직 기록이 없습니다. 단계나 현재 상황을 바꾸면 여기에 쌓입니다.</p>';
@@ -319,7 +324,7 @@ function detailHtml(c) {
     <p class="pj-meta">${tel}${meta}</p>
     ${c.name ? '' : `<p class="crm-nohint">이름을 알려주지 않은 고객입니다. 이름을 알게 되면 고객명 칸에 적고 저장해 주세요.${c.phone ? ' 같은 전화번호의 이름 미확인 건에도 함께 적을 수 있습니다.' : ' 전화번호를 적어 두면 다음 문의 때 같은 고객으로 묶입니다.'}</p>`}
     ${c.item ? `<p class="crm-item">${esc(c.item)}</p>` : ''}
-    ${others.length ? `<p class="crm-others">같은 고객의 다른 건 ${others.map(o => `<button data-open="${esc(o.id)}">${!c.name && o.name ? esc(o.name) + ' · ' : ''}${esc(o.item || o.stage)} · ${esc(o.stage)}</button>`).join('')}</p>` : ''}
+    ${others.length ? `<p class="crm-others">같은 고객의 다른 건 ${others.map(o => `<button data-open="${esc(o.id)}">${!c.name && o.name ? esc(o.name) + ' · ' : ''}${esc(o.item || stName(o.stage))} · ${esc(stName(o.stage))}</button>`).join('')}</p>` : ''}
   </div>
   ${detailTabs(c)}
   ${dtab === 'gallery' ? galleryHtml(c) : `${stepper(c)}
@@ -568,8 +573,8 @@ function importHtml() {
         <p class="nm">${nameHtml(d)}${d.phone || d.tail || d.info ? `<small>${esc([d.phone || (d.tail ? '뒷자리 ' + d.tail : ''), d.info].filter(Boolean).join(' · '))}</small>` : ''}<span class="gp">${esc(GROUP_SHORT[d.group])}</span></p>
         <p class="me">${esc(d.memo)}</p>
         <div class="crm-df">
-          <select data-dfield="target" aria-label="연결할 고객"><option value="">새 고객</option>${cands.map(c => `<option value="${esc(c.id)}"${d.target === c.id ? ' selected' : ''}>기존 · ${esc(c.item || nameOf(c))}${d.name ? '' : ' · ' + esc(nameOf(c))} (${esc(c.stage)})</option>`).join('')}</select>
-          <select data-dfield="stage" aria-label="단계">${ALL_STAGES.map(st => `<option${st === d.stage ? ' selected' : ''}>${esc(st)}</option>`).join('')}</select>
+          <select data-dfield="target" aria-label="연결할 고객"><option value="">새 고객</option>${cands.map(c => `<option value="${esc(c.id)}"${d.target === c.id ? ' selected' : ''}>기존 · ${esc(c.item || nameOf(c))}${d.name ? '' : ' · ' + esc(nameOf(c))} (${esc(stName(c.stage))})</option>`).join('')}</select>
+          <select data-dfield="stage" aria-label="단계">${ALL_STAGES.map(st => `<option value="${esc(st)}"${st === d.stage ? ' selected' : ''}>${esc(stName(st))}</option>`).join('')}</select>
           <input data-dfield="item" value="${esc(d.item)}" placeholder="브랜드·모델" aria-label="브랜드·모델">
           <input data-dfield="flag" value="${esc(d.flag)}" placeholder="확인 필요" aria-label="확인 필요">
         </div>
@@ -696,7 +701,7 @@ function renderSummary() {
   const s = stats();
   const row = (k, name, n, plus, cls) => `<button class="cs-row${cls ? ' ' + cls : ''}" data-copen="${k}"><span class="nm">${name}</span><span class="ct">${plus ? `<i>+${plus}</i>` : ''}${n}</span></button>`;
   summaryEl.innerHTML = `<p class="kicker"><button data-copen="">Customer</button><span>${esc(s.wk.label.replace(/^\d{4}년 /, ''))}</span></p>
-    ${TIERS.map(t => row(t.key, t.name, s.tier[t.key], s.entered[t.key])).join('')}
+    ${[TIERS[0], { key: 'end', name: '취소' }, ...TIERS.slice(1)].map(t => row(t.key, t.name, s.tier[t.key], s.entered[t.key])).join('')}
     ${s.flagged ? row('flag', '확인 필요', s.flagged, 0, 'warn') : ''}`;
 }
 
@@ -866,8 +871,8 @@ async function onClick(e) {
   const st = t.closest('[data-stage]'); if (st) { ui.stage = ui.stage === st.dataset.stage ? '' : st.dataset.stage; render(); return; }
   const tr = t.closest('[data-tier]');
   if (tr) {   // 층위 숫자를 누르면 그 구역으로
-    ui.stage = ''; ui.q = ''; render();
-    const sec = [...host.querySelectorAll('.ck-group')][TIERS.findIndex(x => x.key === tr.dataset.tier)];
+    ui.stage = ''; ui.q = ''; if (tr.dataset.tier === 'end') ui.end = true; render();
+    const sec = host.querySelector('.ck-group.t-' + tr.dataset.tier);
     if (sec) sec.scrollIntoView({ block: 'start', behavior: 'smooth' });
     return;
   }
@@ -891,7 +896,7 @@ async function onClick(e) {
   }
   if (t.closest('[data-del]')) {
     const c = byId(cur); if (!c) return;
-    if (!confirm(`${nameOf(c)}${c.item ? ` (${c.item})` : ''} 건을 지울까요? 기록도 함께 지워집니다. 거래가 끝났거나 취소된 건은 지우지 말고 단계를 '종료'로 두면 기록이 남습니다.`)) return;
+    if (!confirm(`${nameOf(c)}${c.item ? ` (${c.item})` : ''} 건을 지울까요? 기록도 함께 지워집니다. 거래가 끝났거나 취소된 건은 지우지 말고 단계를 '취소'로 두면 기록이 남습니다.`)) return;
     if (await run('delete', { id: c.id })) go('list'); else render();
     return;
   }
@@ -976,7 +981,7 @@ function dupHint(f) {
   if (!list.length) { el.hidden = true; el.innerHTML = ''; return; }
   const names = [...new Set(list.map(x => x.name).filter(Boolean))];
   el.hidden = false;
-  el.innerHTML = `같은 전화번호의 건 ${list.map(x => `<button type="button" data-open="${esc(x.id)}">${esc(nameOf(x))}${x.item ? ' · ' + esc(x.item) : ''} (${esc(x.stage)})</button>`).join('')}`
+  el.innerHTML = `같은 전화번호의 건 ${list.map(x => `<button type="button" data-open="${esc(x.id)}">${esc(nameOf(x))}${x.item ? ' · ' + esc(x.item) : ''} (${esc(stName(x.stage))})</button>`).join('')}`
     + (nm && !nm.value.trim() && names.length ? names.map(n => `<button type="button" class="fill" data-fillname="${esc(n)}">이름을 ${esc(n)}(으)로 채우기</button>`).join('') : '');
 }
 
@@ -1053,19 +1058,21 @@ window.MYRUBI_CRM = {
     else readLocal();
     render(); load();
   },
-  /** 패널 안에 붙이기. id 를 주면 그 고객을 바로 엶, 층위 key(inq·buy·done·flag)면 그 구역으로 */
+  /** 패널 안에 붙이기. id 를 주면 그 고객을 바로 엶, 층위 key(inq·end·buy·done·flag)면 그 구역으로 */
   mount(el, arg) {
     host = el; bind();
     view = 'list'; cur = null; dirty = false; draft = null; msg = ''; dtab = 'info'; gViewer = null;
     // 'ID/gallery' 면 그 고객의 갤러리 탭
+    const isSec = k => k === 'end' || k === 'flag' || TIERS.some(t => t.key === k);
     const sub = String(arg || '').split('/');
     if (sub[1] === 'gallery') { arg = sub[0]; dtab = 'gallery'; }
     if (arg === 'points') { view = 'points'; }
     else if (arg && byId(arg)) { view = 'detail'; cur = arg; }
-    else if (arg && arg !== 'points' && !TIERS.some(t => t.key === arg) && arg !== 'flag') { view = 'detail'; cur = arg; }   // 아직 안 불러온 고객 id
+    else if (arg && arg !== 'points' && !isSec(arg)) { view = 'detail'; cur = arg; }   // 아직 안 불러온 고객 id
     render();
-    if (arg && (TIERS.some(t => t.key === arg) || arg === 'flag')) {
-      const b = host.querySelector(arg === 'flag' ? '[data-flag]' : `[data-tier="${arg}"]`); if (b) setTimeout(() => b.click(), 30);
+    if (arg && isSec(arg)) {
+      // 그 사이 다시 그려질 수 있어 누를 때 버튼을 찾음
+      setTimeout(() => { const b = host && host.querySelector(arg === 'flag' ? '[data-flag]' : `[data-tier="${arg}"]`); if (b) b.click(); }, 30);
     }
     if (started) load();
   },

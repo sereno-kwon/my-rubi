@@ -450,7 +450,7 @@ body.panel-open{overflow:hidden}
 .crm-acts{display:flex;flex-wrap:wrap;gap:8px}
 .pj-btn.pri{border-color:var(--fg);background:var(--fg);color:var(--bg)}
 .pj-btn.pri:hover{background:transparent;color:var(--fg)}
-.crm-ms{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-top:24px;border-top:1px solid var(--fg)}
+.crm-ms{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));margin-top:24px;border-top:1px solid var(--fg)}
 .crm-m{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:16px 16px 18px 0;border:none;border-right:1px solid var(--line);background:none;border-radius:0;text-align:left}
 .crm-m + .crm-m{padding-left:16px}
 .crm-m:last-child{border-right:none}
@@ -460,10 +460,11 @@ body.panel-open{overflow:hidden}
 .crm-m:hover .lb{color:var(--fg)}
 .crm-m.warn .v,.crm-m.warn .lb{color:var(--accent)}
 /* 고객관리 세 층위 색: 고객문의(블루) · 구매진행중(골드, --accent 계열) · 구매완료(그린). 포스트잇 색과 같은 채도 */
-.crm{--tc-inq:#6f93b8;--tc-buy:#c9a36a;--tc-done:#7fa36d}
+.crm{--tc-inq:#6f93b8;--tc-buy:#c9a36a;--tc-done:#7fa36d;--tc-end:#a8a29a}
 .crm .t-inq{--tc:var(--tc-inq);--tc-bg:rgba(111,147,184,.09)}
 .crm .t-buy{--tc:var(--tc-buy);--tc-bg:rgba(201,163,106,.11)}
 .crm .t-done{--tc:var(--tc-done);--tc-bg:rgba(127,163,109,.11)}
+.crm .t-end{--tc:var(--tc-end);--tc-bg:rgba(168,162,154,.11)}
 .crm-strip{display:flex;gap:4px;margin-top:24px}
 .crm-strip .crm-tier{display:flex;flex-direction:column;flex:var(--n,3);min-width:0;border-top:3px solid var(--tc);background:var(--tc-bg)}
 .crm-strip .crm-tier:nth-child(2){--n:5}.crm-strip .crm-tier:nth-child(3){--n:2}
@@ -519,7 +520,7 @@ body.panel-open{overflow:hidden}
 .crm-dup button.fill{color:var(--accent,var(--fg))}
 .crm-steps{display:flex;margin-top:24px;border:1px solid var(--line)}
 .crm-steps .crm-tier{display:flex;flex:var(--n,3);box-shadow:inset 0 3px 0 var(--tc)}
-.crm-steps .crm-tier:nth-child(2){--n:5}.crm-steps .crm-tier:nth-child(3){--n:2}
+.crm-steps .crm-tier:nth-child(2){--n:5}.crm-steps .crm-tier:nth-child(3){--n:2}.crm-steps .crm-tier.t-end{--n:1}
 .crm-steps .crm-tier + .crm-tier{border-left:1px solid var(--fg)}
 .crm-steps button{flex:1;min-width:0;height:44px;padding:0 2px;border:none;border-right:1px solid var(--line);background:none;border-radius:0;font-size:13px;line-height:18px;color:var(--faint);white-space:nowrap}
 .crm-steps .crm-tier button:last-child{border-right:none}
@@ -604,8 +605,8 @@ body.panel-open{overflow:hidden}
 }
 @media (max-width:720px){
   .crm-ms{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .crm-m:nth-child(2){border-right:none}
-  .crm-m:nth-child(3){padding-left:0}
+  .crm-m:nth-child(2n){border-right:none}
+  .crm-m:nth-child(2n+1){padding-left:0}
   .crm-m:nth-child(n+3){border-top:1px solid var(--line)}
   .crm-strip,.crm-steps{overflow-x:auto}
   .crm-strip .crm-tier{flex:none}
