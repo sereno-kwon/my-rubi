@@ -2,6 +2,7 @@
 //  tubes: 튜브 바깥지름 [탑, 다운, 시트, 헤드, 체인스테이, 시트스테이] mm (제원에 없으면 사진 비율로 잰 값)
 //  crown: cast 뚫린 주조 크라운 | seg 어깨가 각진 관 크라운 | uni 유니크라운 | lug 가는 러그 크라운 | carbon 카본 포크 | susp 서스펜션
 //  bend: 블레이드가 휘기 시작하는 자리 (0~1, 1 = 곧은 포크) / taper: 헤드튜브 아래 지름 / lugs: 러그 / rocker: 검은 로커 드롭아웃
+//  ssDrop: 시트튜브 끝에서 시트스테이가 붙는 자리까지
 //  yoke: 드라이브 쪽 체인스테이 앞부분이 납작한 판 / guides: 다운튜브 밑 케이블 가이드 색 / brake: 공식 구성의 브레이크
 //  dt · tt · cs: 다운튜브 · 탑튜브 · 체인스테이 글자, font · ttFont: 블록 글자가 아닐 때의 글꼴 ($ = 크기)
 //  colors: [이름, 색, 글자색, 글자 테두리, 무늬(marble · speckle · crackle), 마감(gloss · matte · metal), 추가]. 첫 번째가 기본
@@ -83,6 +84,19 @@ export const LOOKS = {
       tubes: [28.6, 31.8, 28.6, 36, 18, 13], lugs: true, crown: 'lug', bend: 0.6, brake: 'rim', badge: false, font: SERIF, dt: 'MALOCCHIO', guides: null,
       colors: [['블랙', '#0d0d0f', '#d9452c', '#c9a03c']], src: P + 'malocchio',
     },
+  },
+  // 팔리: 카본. 튜브 굵기는 카테고리 프리셋, sl = 접합부가 굵어지는 정도, sq = 단면의 각진 정도
+  parlee: {
+    _: { crown: 'carbon', bend: 1, font: 'italic 900 $px "Eurostile Extended","Arial Black",Impact,sans-serif', dt: 'PARLEE' },
+    'Ouray': { ssDrop: 48, tt: 'OURAY', dtH: 1.5, sl: 1, sq: 2.6,
+      colors: [['라이트 라벤더 / 리프 그린', '#cfcbdc', '#1d5a3b', null, null, 'metal'], ['어드미럴 블루 / 홀로', '#101a3a', '#c9a9d6', null, null, 'metal'], ['프로스티드 세이지 / 리퀴드 크리스탈', '#17191a', '#d5dccf', null], ['애틀랜틱 틸 / 리퀴드 크리스탈', '#0c4354', '#d8dcdf', null, null, 'metal', { fade: ['#0c4354', '#17181a', 0.72, 0.8] }]], src: 'https://www.parleecycles.com/pages/parlee-ouray' },
+    'Taos': { ssDrop: 48, tt: 'PARLEE', dt: 'TAOS', dtH: 1, sl: 1, sq: 2.8, tire: 'tan',
+      colors: [['드리프트 블루', '#a6cbdf', '#1b1c1e', null, null, 'gloss', { fade: ['#a6cbdf', '#141416', 0.66, 0.69], forkFade: ['#141416', '#a6cbdf', 0.27, 0.31] }], ['노던 올리브', '#4b5238', '#d9d6c4', null, null, 'gloss', { fade: ['#4b5238', '#141416', 0.66, 0.69], forkFade: ['#141416', '#4b5238', 0.27, 0.31] }], ['코냑', '#7a3b1e', '#e8d9c0', null, null, 'gloss', { fade: ['#7a3b1e', '#141416', 0.66, 0.69], forkFade: ['#141416', '#7a3b1e', 0.27, 0.31] }]], src: 'https://www.parleecycles.com/pages/parlee-taos' },
+    'Z-Zero GT': { ssDrop: 30, dtH: 1.15, sl: 0.45, sq: 2.1,
+      colors: [['블랙 / 레드 페이드', '#8f1a14', '#e9e4da', null, null, 'metal', { fade: ['#151517', '#8f1a14', 0.3, 0.8] }], ['카본 블랙', '#1c1c1c', '#e9e4da', null]], src: 'https://www.parleecycles.com/pages/parlee-z-zero-gt' },
+  },
+  moulton: {
+    _: { tire: 'tan', colors: [['실버그레이', '#b9bcbf', '#1c1c1c', null, null, 'metal'], ['리비에라 블루', '#7fb2cf', '#1c1c1c', null]], src: 'https://sst.rubiworkshop.com' },
   },
 };
 export const lookOf = (brand, model) => { const b = LOOKS[brand]; return b ? { ...(b._ || {}), ...(b[model] || {}) } : null; };
