@@ -1943,13 +1943,48 @@ function sportGlasses(hg, kh, nose, ear) {
 // MPFB(MakeHuman) 기본 메시 + 게임 엔진 리그(뼈 53개)를 GLB로 받아, 저지·빕·양말·장갑 경계를 따라 메시를 잘라 재질을 나눈 뒤 자전거 자세로 굽힘.
 // 파일을 못 받으면 아래의 마네킹(buildRider 원래 방식)으로 그림.
 const RIG = { ready: false };
+const RIDER_NEW = './rider2.glb?v=1';  // 옷을 따로 지은 사람 모델 (천 시뮬레이션 주름, 피부 질감). 만드는 스크립트 ./src/rider/ . 못 받으면 아래 이전 모델
 const RIDER_SRC = './rider.glb?v=2';   // v2: 얼굴 정점 색(머리카락 · 눈썹 · 입술 · 볼 · 수염 그림자 · 주변 차폐), 만드는 스크립트 ./src/rider-face/
 function loadRig() {
   if (!RIDER_SRC || window.__noRig) return;
-  const done = gl => { try { prepRig(gl); RIG.ready = true; rebuild(); } catch (e) { console.warn('rider rig', e); } };
+  const done = gl => { try { (gl.scene.getObjectByName('Root') && hasClothes(gl) ? prepRider2 : prepRig)(gl); RIG.ready = true; rebuild(); } catch (e) { console.warn('rider rig', e); } };
   const ld = new GLTFLoader();
   if (RIDER_SRC.startsWith('data:')) { const bin = atob(RIDER_SRC.split(',')[1]), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); ld.parse(u8.buffer, '', done, e => console.warn('rider rig', e)); }
-  else ld.load(RIDER_SRC, done, undefined, e => console.warn('rider rig', e));
+  else ld.load(RIDER_NEW, done, undefined, () => ld.load(RIDER_SRC, done, undefined, e => console.warn('rider rig', e)));
+}
+const hasClothes = gl => { let f = false; gl.scene.traverse(o => { if (o.material && o.material.name === 'jersey') f = true; }); return f; };
+// 옷이 나뉘어 있는 모델: 자르지 않고 재질 이름으로 짝지음. 머리 크기 · 코 · 귀 위치만 잼
+function prepRider2(gl) {
+  gl.scene.updateMatrixWorld(true); const hb = new THREE.Box3(), lm = {}, v = new THREE.Vector3(); let top = 0, bones = null;
+  gl.scene.traverse(o => {
+    if (!o.isSkinnedMesh || o.material.name !== 'skin') return;
+    bones = o.skeleton.bones; RIG.skinMap = o.material.map; const hd = bones.findIndex(bo => bo.name === 'head'), pa = o.geometry.attributes.position, ia = o.geometry.attributes.skinIndex, wa = o.geometry.attributes.skinWeight;
+    for (let i = 0; i < pa.count; i++) {
+      v.fromBufferAttribute(pa, i); let hw = 0; for (let c = 0; c < 4; c++) if (ia.getComponent(i, c) === hd) hw += wa.getComponent(i, c);
+      if (hw > 0.9) { hb.expandByPoint(v); if (!lm.nose || v.z > lm.nose.z) lm.nose = v.clone(); if (!lm.ear || v.x > lm.ear.x) lm.ear = v.clone(); } top = Math.max(top, v.y);
+    }
+  });
+  const hr = (hb.max.z - hb.min.z) / 2 * 0.93, hc = new THREE.Vector3(0, hb.max.y - hr * 1.02, hb.min.z + hr * 0.96), hd = bones.find(bo => bo.name === 'head');
+  RIG.v2 = true; RIG.scene = gl.scene; RIG.height = top; RIG.headR = hr; RIG.headLocal = hd.worldToLocal(hc); RIG.noseLocal = hd.worldToLocal(lm.nose); RIG.earLocal = hd.worldToLocal(lm.ear);
+}
+// 옷감 요철: 뜨개(knit) · 골지(rib) 노멀맵을 그려서 씀
+const FAB = {};
+function fabric(kind, rep) {
+  const key2 = kind + rep; if (FAB[key2]) return FAB[key2];
+  const n = 128, cv = document.createElement('canvas'); cv.width = cv.height = n; const cx = cv.getContext('2d'), im = cx.createImageData(n, n), H = (x, y) => {
+    const u = x / n, w = y / n, T = Math.PI * 2;
+    if (kind === 'rib') return 0.5 + 0.5 * Math.cos(u * T * 8);
+    const c = 8, r = 8, a = u * c, o = Math.floor(a) % 2 ? 0.5 : 0, b = w * r + o; return Math.pow(Math.abs(Math.sin(a * Math.PI)), 0.7) * (0.55 + 0.45 * Math.abs(Math.sin(b * Math.PI)));
+  };
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const dx = (H((x + 1) % n, y) - H((x + n - 1) % n, y)) * 1.2, dy = (H(x, (y + 1) % n) - H(x, (y + n - 1) % n)) * 1.2, l = Math.hypot(dx, dy, 1), i = (y * n + x) * 4; im.data[i] = 127.5 - dx / l * 127; im.data[i + 1] = 127.5 + dy / l * 127; im.data[i + 2] = 127.5 + 127 / l; im.data[i + 3] = 255; }
+  cx.putImageData(im, 0, 0); const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep, rep); t.anisotropy = 8; return FAB[key2] = t;
+}
+function rider2Mats() {
+  const nm = (m, kind, rep, s, o = {}) => { const c = m.clone(); c.normalMap = fabric(kind, rep); c.normalScale.set(s, s); c.side = THREE.DoubleSide; Object.assign(c, o); return c; };
+  const skin = new THREE.MeshPhysicalMaterial({ map: RIG.skinMap, vertexColors: true, roughness: 0.56, metalness: 0, sheen: 0.08, sheenRoughness: 0.5, sheenColor: new THREE.Color('#ff9c7a') });
+  const jersey = nm(M.jersey, 'knit', 150, 0.3), trim = nm(M.trim, 'rib', 90, 0.3);
+  return { skin, jersey, trim, zip: new THREE.MeshStandardMaterial({ color: M.trim.color.clone().multiplyScalar(0.55), roughness: 0.45, metalness: 0.2 }), eye: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.2 }),
+    bib: nm(M.bib, 'knit', 150, 0.25, { roughness: 0.62 }), bibhem: nm(M.bib, 'rib', 20, 0.25, { color: new THREE.Color('#2b2b2e') }), sock: nm(M.sock, 'rib', 26, 0.35), sockcuff: nm(M.sock, 'rib', 26, 0.7), glove: nm(M.glove, 'knit', 150, 0.3), glovecuff: nm(M.glove, 'rib', 30, 0.5) };
 }
 function prepRig(gl) {
   let sk = null; gl.scene.updateMatrixWorld(true); gl.scene.traverse(o => { if (o.isSkinnedMesh && !sk) sk = o; });
@@ -2018,12 +2053,15 @@ function prepRig(gl) {
 const RIG_COLLAR = -0.012;
 const RIG_NECK = 0.8;        // 목 길이 비율 (머리뼈를 목뼈 쪽으로 당김)
 const RIG_HEAD_PITCH = -0.06; // 머리 앞뒤 기울기(rad). 0.1 이면 앞을 올려다보고, 음수면 살짝 숙임
+// 후드를 쥔 손: 손목 위치(그립 중심 기준 mm), 손끝 · 손바닥 방향(z 는 바깥쪽 +), 손가락 마디 굽힘(rad), 엄지 마디 방향
+const HP = window.__HP = { w: [-68, 41, 33], al: [0.88, -0.42, -0.1], pm: [0.1, -0.5, -0.86], f: { index: [0.5, 0.75, 0.45], middle: [0.85, 1.1, 0.6], ring: [0.95, 1.1, 0.6], pinky: [1.0, 1.1, 0.6] }, th: [[0.66, -0.12, -0.74], [0.95, -0.25, -0.15], [0.95, -0.3, 0.1]] };
 function buildRiderRig() {
   const rd = new THREE.Group(); addTo(rd); parts.rider = rd; rd.visible = riderShown(); parts.R = null;
   RB = bodyDims(); const B = RB, H = B.H, k = H / 1780; solveUpper();
   const inst = SkeletonUtils.clone(RIG.scene), sc = H / RIG.height; inst.scale.setScalar(sc); inst.rotation.y = Math.PI / 2; rd.add(inst);
   let sm = null; inst.traverse(o => { if (o.isSkinnedMesh) sm = o; });
-  sm.geometry = RIG.geo; sm.material = [M.jersey, M.trim, M.skinRig, M.glove, M.bib, M.sole, M.sock]; sm.castShadow = sm.receiveShadow = true; sm.frustumCulled = false;
+  if (RIG.v2) { const mt = rider2Mats(); inst.traverse(o => { if (o.isSkinnedMesh) { o.material = mt[o.material.name] || M.jersey; o.castShadow = o.receiveShadow = true; o.frustumCulled = false; } }); }
+  else { sm.geometry = RIG.geo; sm.material = [M.jersey, M.trim, M.skinRig, M.glove, M.bib, M.sole, M.sock]; sm.castShadow = sm.receiveShadow = true; sm.frustumCulled = false; }
   const bn = {}; sm.skeleton.bones.forEach(bo => bn[bo.name] = bo);
   bn.head.position.multiplyScalar(RIG_NECK); inst.updateMatrixWorld(true);   // 목을 짧게
   const rdQ = new THREE.Quaternion(), inv = new THREE.Matrix4(), ZA = V(0, 0, 1);
@@ -2038,7 +2076,7 @@ function buildRiderRig() {
   const dir0 = (a, c) => p0[c].clone().sub(p0[a]);
   // 손목 목표: 그립 중심에서 조금 뒤 · 위
   const drop = st.bar === 'drop', Lu = p0.lowerarm_r.distanceTo(p0.upperarm_r), Lf = p0.hand_r.distanceTo(p0.lowerarm_r);
-  const wrist = s => SPEC['hand' + s].clone().add(drop ? V(-24 * k, 20 * k, s * 2 * k) : V(-50 * k, 34 * k, 0));
+  const wrist = s => SPEC['hand' + s].clone().add(drop ? (RIG.v2 ? V(HP.w[0] * k, HP.w[1] * k, s * HP.w[2] * k) : V(-24 * k, 20 * k, s * 2 * k)) : V(-50 * k, 34 * k, 0));
   // 몸통: 골반은 덜, 등 위쪽은 더 숙여 등이 둥글게 굽음. 팔이 거의 펴진 채 손이 닿는 각도를 찾음
   const torso = lean => {
     inst.position.set(0, 0, 0); sync();
@@ -2067,11 +2105,12 @@ function buildRiderRig() {
     aim('lowerarm' + l, dir0('lowerarm' + l, 'hand' + l), V(1, 0, 0), arm.end.clone().sub(arm.j), front);
     // 손: 손끝 방향과 손바닥 방향을 맞추고, 손가락을 말아 쥠
     const al0 = dir0('hand' + l, 'middle_01' + l).normalize(), sp = dir0('index_01' + l, 'pinky_01' + l); let pm0 = new THREE.Vector3().crossVectors(al0, sp).normalize(); if (pm0.z * -s < 0) pm0.negate();
-    const al1 = drop ? V(0.86, -0.5, -s * 0.1) : V(0.93, -0.3, -s * 0.22), pm1 = drop ? V(0.1, -0.35, -s) : V(-0.25, -1, -s * 0.15);
+    const hv = drop && RIG.v2, sv = a => V(a[0], a[1], s * a[2]), al1 = hv ? sv(HP.al) : drop ? V(0.86, -0.5, -s * 0.1) : V(0.93, -0.3, -s * 0.22), pm1 = hv ? sv(HP.pm) : drop ? V(0.1, -0.35, -s) : V(-0.25, -1, -s * 0.15);
     const Rh = new THREE.Quaternion().setFromRotationMatrix(basis(al1, pm1).multiply(basis(al0, pm0).transpose())); setQ('hand' + l, Rh.clone().multiply(q0['hand' + l]));
     const cax = new THREE.Vector3().crossVectors(al0, pm0).normalize();
-    ['index', 'middle', 'ring', 'pinky'].forEach((f, fi) => { let cum = 0; [0.62, 1.0, 0.7].forEach((a, j) => { cum += a * (drop ? 0.9 : 1); const n = f + '_0' + (j + 1) + l; if (bn[n]) setQ(n, Rh.clone().multiply(new THREE.Quaternion().setFromAxisAngle(cax, cum)).multiply(q0[n])); }); });
-    { let cum = 0; [0.25, 0.45, 0.5].forEach((a, j) => { cum += a; const n = 'thumb_0' + (j + 1) + l; if (bn[n]) setQ(n, Rh.clone().multiply(new THREE.Quaternion().setFromAxisAngle(cax, cum * 0.8)).multiply(q0[n])); }); }
+    ['index', 'middle', 'ring', 'pinky'].forEach((f, fi) => { let cum = 0; (hv ? HP.f[f] : [0.62, 1.0, 0.7]).forEach((a, j) => { cum += a * (drop && !hv ? 0.9 : 1); const n = f + '_0' + (j + 1) + l; if (bn[n]) setQ(n, Rh.clone().multiply(new THREE.Quaternion().setFromAxisAngle(cax, cum)).multiply(q0[n])); }); });
+    if (hv) HP.th.forEach((d, j) => { const n = 'thumb_0' + (j + 1) + l, d0 = j < 2 ? dir0(n, 'thumb_0' + (j + 2) + l) : dir0('thumb_02' + l, n); d0.normalize().applyQuaternion(Rh); setQ(n, new THREE.Quaternion().setFromUnitVectors(d0, sv(d).normalize()).multiply(Rh).multiply(q0[n])); });
+    else { let cum = 0; [0.25, 0.45, 0.5].forEach((a, j) => { cum += a; const n = 'thumb_0' + (j + 1) + l; if (bn[n]) setQ(n, Rh.clone().multiply(new THREE.Quaternion().setFromAxisAngle(cax, cum * 0.8)).multiply(q0[n])); }); }
   });
   // 다리: 크랭크 각도마다 다시 굽힘
   parts.rigPose = a => {
