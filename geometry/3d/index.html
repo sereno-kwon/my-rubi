@@ -183,6 +183,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import { lookOf } from './looks.js';
 
 /* My Rubi 3D 바이크 뷰 (프로토타입)
    - 지오메트리 앱(geometry.js)의 solve() · brandBike()를 그대로 써서 제조사 수치로 2D 기준점을 구하고,
@@ -406,17 +407,24 @@ if (CUR) {
     look: { color: /^#[0-9a-f]{6}$/i.test(CUR.frameColor || '') ? CUR.frameColor : '#9aa88a', finish: 'gloss', comp: steel ? 'silver' : 'black', tire: CUR.tanwall ? 'tan' : 'black', saddle: steel ? 'brown' : 'black', saddleType: steel ? 'classic' : 'modern' } };
   ALL.cur = { sourceNote: '지오메트리 앱의 지금 도면', models: [{ model: src.model || CUR.model || CUR.name || '지금 도면', category: cat, source: src.url || '', sizes: [{ size: String(src.size || CUR.size || '도면'), _bike: CUR }] }] };
 }
+const SPEC = {};    // 화면에 쓰는 보조 값
 let BRAND, DATA, MODELS;
 const makeBike = (m, sz) => sz._bike ? Object.assign(clone(DEF), clone(sz._bike)) : brandBike(BRAND, m, sz);
 function setBrand(id) {
   BRAND = BRANDS[id]; DATA = ALL[id]; st.brand = id;
   MODELS = DATA.models.filter(m => m.sizes && m.sizes.some(s => s._bike || [s.stack, s.reach, s.ha, s.sa, s.cs].every(isNum)));
   st.model = Math.max(0, MODELS.findIndex(m => m.model === BRAND.first)); st.size = -1; st.bar = st.fender = st.crankStyle = st.brake = null;
-  Object.assign(st, BRAND.look);
+  Object.assign(st, BRAND.look); applyLook();
 }
 const mName = m => m.model + (m.variant ? ' ' + m.variant : '');
 const CAT_KO = { touring: '투어링', gravel: '그래블', road: '로드', endurance: '엔듀런스 로드', aero: '에어로 로드', hardtail: 'MTB 하드테일' };
 
+const lookColors = () => { const L = SPEC.look0 || {}; return L.colors || []; };
+function applyLook() {     // 모델을 고르면 공식 컬러 · 타이어를 기본으로
+  const m = MODELS[st.model]; SPEC.look0 = BRAND.id === 'cur' ? null : lookOf(BRAND.id, m.model); const c = lookColors()[0];
+  if (c) { st.color = c[1]; st.finish = c[5] || 'gloss'; } else if (BRAND.look) { st.color = BRAND.look.color; st.finish = BRAND.look.finish; }
+  if (SPEC.look0 && SPEC.look0.tire) st.tire = SPEC.look0.tire;
+}
 const COLORS = [
   ['#9aa88a', '세이지'], ['#e6dcc6', '크림'], ['#b6a6cc', '라벤더'], ['#c9a24a', '머스터드'], ['#2f4a3a', '포레스트'],
   ['#6e2430', '버건디'], ['#24314b', '네이비'], ['#cf6a33', '오렌지'], ['#7fb7b0', '시폼'], ['#b9bcbf', '실버'], ['#1c1c1c', '블랙'],
@@ -513,12 +521,14 @@ const PT = { on: false, tracer: null, mod: null, busy: false, max: 400 };   // �
 const M = {};
 function makeMats() {
   const fc = new THREE.Color(st.color);
+  SPEC.paint = lookColors().find(c => c[1] === st.color) || null; if (!SPEC.paint) { const l = fc.getHSL({}).l; SPEC.paint = [0, 0, l > 0.45 ? '#1c1c1c' : '#f4f1ea', null]; }
   const fin = st.finish;
   M.frame = new THREE.MeshPhysicalMaterial({
     color: fc, metalness: fin === 'metal' ? 0.55 : 0.05, roughness: fin === 'matte' ? 0.62 : fin === 'metal' ? 0.32 : 0.28,
     clearcoat: fin === 'matte' ? 0 : 1, clearcoatRoughness: fin === 'metal' ? 0.12 : 0.06,
   });
   if (fin === 'metal') { M.frame.normalMap = flakeTex(); M.frame.normalScale.set(0.16, 0.16); }
+  if (SPEC.paint[4] === 'marble') { M.frame.map = marbleTex(); M.frame.color.set('#ffffff').lerp(fc, 0); }
   const silver = st.comp === 'silver';
   M.alu = new THREE.MeshPhysicalMaterial({ color: silver ? '#c9c9c7' : '#202020', metalness: 1, roughness: silver ? 0.3 : 0.44, anisotropy: 0.55 });
   M.alu2 = new THREE.MeshStandardMaterial({ color: silver ? '#b9b9b6' : '#2a2a2a', metalness: 1, roughness: silver ? 0.36 : 0.5 });
@@ -529,6 +539,7 @@ function makeMats() {
   M.carbonSpoke = new THREE.MeshStandardMaterial({ color: '#161617', roughness: 0.42, metalness: 0.15 });
   M.ano = new THREE.MeshStandardMaterial({ color: '#1a1a1c', metalness: 0.75, roughness: 0.42 });   // 블랙 아노다이징
   M.dark = new THREE.MeshStandardMaterial({ color: '#1b1b1b', metalness: 0.1, roughness: 0.72 });
+  M.hood = new THREE.MeshStandardMaterial({ color: '#17171a', metalness: 0, roughness: 0.82, normalMap: grainTex(), normalScale: new THREE.Vector2(0.25, 0.25) });
   M.black = new THREE.MeshStandardMaterial({ color: '#141414', metalness: 0.1, roughness: 0.7 });
   M.rubber = new THREE.MeshStandardMaterial({ color: '#ffffff', map: tireMap(), normalMap: treadTex(), normalScale: new THREE.Vector2(1.1, 1.1), roughness: 0.95, metalness: 0 });
   M.tape = new THREE.MeshStandardMaterial({ color: st.saddle === 'brown' ? '#7a4a2a' : '#1c1c1c', roughness: 0.78, normalMap: tapeTex(), normalScale: new THREE.Vector2(0.9, 0.9) });
@@ -578,6 +589,7 @@ function normalTex(id, w, h, draw, repeat, strength = 2) {
 const noise = (g, w, h, n, r0, r1) => { g.fillStyle = '#808080'; g.fillRect(0, 0, w, h); for (let i = 0; i < n; i++) { const v = Math.random() * 255 | 0; g.fillStyle = `rgb(${v},${v},${v})`; const r = r0 + Math.random() * (r1 - r0); g.beginPath(); g.arc(Math.random() * w, Math.random() * h, r, 0, 7); g.fill(); } };
 // 림 옆면 비늘 무늬 (겹쳐진 반원 돌기)
 function scaleTex() { return normalTex('scales', 128, 128, (g, w, h) => { g.fillStyle = '#000'; g.fillRect(0, 0, w, h); for (let row = -1; row < 6; row++) for (let col = -1; col < 5; col++) { const x = col * 32 + (row % 2 ? 16 : 0), y = row * 26, gr = g.createRadialGradient(x, y - 8, 2, x, y, 24); gr.addColorStop(0, '#fff'); gr.addColorStop(0.85, '#999'); gr.addColorStop(1, '#000'); g.fillStyle = gr; g.beginPath(); g.arc(x, y, 24, 0, 7); g.fill(); } }, [90, 3], 1.6); }
+function marbleTex() { const t = canvasTex('marble' + st.color, 512, 512, (g, w, h) => { g.fillStyle = st.color; g.fillRect(0, 0, w, h); for (let i = 0; i < 5200; i++) { const x = Math.random() * w, y = Math.random() * h, r = 1 + Math.random() * 3.4; g.fillStyle = `rgba(16,44,66,${0.35 + Math.random() * 0.5})`; for (const dx of [-w, 0, w]) for (const dy of [-h, 0, h]) { if (x + dx < -5 || x + dx > w + 5 || y + dy < -5 || y + dy > h + 5) continue; g.beginPath(); for (let k = 0; k < 7; k++) { const a = k / 7 * 6.28, q = r * (0.5 + Math.random() * 0.9); g.lineTo(x + dx + q * Math.cos(a), y + dy + q * Math.sin(a)); } g.fill(); } } }); t.colorSpace = THREE.SRGBColorSpace; return t; }
 function flakeTex() { return normalTex('flake', 256, 256, (g, w, h) => noise(g, w, h, 9000, 0.6, 1.4), [5, 22], 1.6); }   // 메탈릭 도장 입자
 function grainTex() { return normalTex('grain', 256, 256, (g, w, h) => noise(g, w, h, 2600, 1.5, 4), [9, 6], 1.2); }   // 가죽 결
 // 타이어: 토러스 UV (u = 바퀴 둘레, v = 단면 둘레, v=0 바깥 트레드, 0.25·0.75 옆면)
@@ -596,7 +608,7 @@ function tireMap() {
   const tan = st.tire === 'tan';
   const t = canvasTex('tire-' + tan, 4, 256, (g, w, h) => {
     g.fillStyle = '#2a2a2a'; g.fillRect(0, 0, w, h);
-    if (tan) { g.fillStyle = '#b48a5a'; g.fillRect(0, h * 0.2, w, h * 0.22); g.fillRect(0, h * 0.58, w, h * 0.22); }
+    if (tan) { g.fillStyle = '#7d5430'; g.fillRect(0, h * 0.19, w, h * 0.19); g.fillRect(0, h * 0.62, w, h * 0.19); }
   });
   t.colorSpace = THREE.SRGBColorSpace; return t;
 }
@@ -738,7 +750,6 @@ function caliper(style) {
 
 // ─────────── 자전거 만들기 ───────────
 let g = null, b = null, parts = {};
-const SPEC = {};    // 화면에 쓰는 보조 값
 
 function buildBike() {
   const m = MODELS[st.model], sizes = m.sizes;
@@ -752,10 +763,11 @@ function buildBike() {
   world.position.y = -g.yg;      // 지면이 y = 0
   makeMats();
   parts = {}; SPEC.hangF = null;
-  if (SPEC.space) { buildSpaceFrame(); buildSpaceFork(); } else { buildFrame(); buildFork(); }
+  RD.on = false; SPEC.guides = null; const LK = PARTS.ready && SPEC.look;
+  if (SPEC.space) { buildSpaceFrame(); buildSpaceFork(); } else if (LK) { buildFrameReal(LK); buildForkReal(LK); if (SPEC.disc) flatCalipers(); } else { buildFrame(); buildFork(); }
   buildWheels(); buildDrive(); buildCockpit(); buildSaddle(); buildCables();
   if (st.fender) buildFenderRack();
-  if (st.decal) buildDecal();
+  if (st.decal && !LK) buildDecal();
   buildRider();
   poseCrank(st.crank);
   frameCamera(false);
@@ -775,6 +787,8 @@ function tune(b, m) {
     b.ssDrop = 22; b.bladeDia = 30; b.postDia = 27.2;
     b.rimDepth = b.frontTire >= 55 ? 22 : 20; b.spokes = 32;
   }
+  SPEC.look = !cur && !SPEC.space && !carbon ? lookOf(BRAND.id, m.model) : null;
+  if (SPEC.look && SPEC.look.tubes) [b.ttDia, b.dtDia, b.stDia, b.htDia, b.csDia, b.ssDia] = SPEC.look.tubes;
   if (st.bar == null) st.bar = b.barType === 'drop' ? 'drop' : b.barType === 'riser' ? 'riser' : b.barType === 'swept' ? 'swept' : 'flat';
   b.barType = st.bar;
   const preset = !(cur && st.bar === bar0);
@@ -798,6 +812,24 @@ function tune(b, m) {
   SPEC.disc = st.brake !== 'rim';
 }
 
+function buildBottles(fr, rDT, rST) {
+  const sAx = P3(g.s), Jdt = P3(g.Jdt), dDT = Jdt.clone().normalize(), nDT = V(-dDT.y, dDT.x, 0), nST = V(sAx.y, -sAx.x, 0), Ldt = Jdt.length();
+    // 물병 + 케이지: base = 아래쪽 보스가 있는 튜브 표면 점, ax = 튜브 방향, n = 바깥 방향
+    const bottle = (base, ax, n) => {
+      const bg = new THREE.Group(); fr.add(bg);
+      const c0 = base.clone().addScaledVector(n, 41).addScaledVector(ax, -30), lat = pr => new THREE.LatheGeometry(pr.map(([r, y]) => new THREE.Vector2(r, y)), 36);
+      const set = m => { m.position.copy(c0); m.quaternion.setFromUnitVectors(UPY, ax); return m; };
+      set(mesh(lat([[0, 0], [30, 0], [36.5, 6], [36.5, 118], [33.5, 126], [33.5, 134], [36.5, 142], [36.5, 160], [27, 176], [19, 181]]), M.bottle, bg));
+      set(mesh(lat([[19, 180], [19.5, 196], [12, 199], [12, 209], [0, 209]]), M.black, bg));
+      // 케이지: 등판 + 병을 감싸는 고리 2개 + 아래 받침
+      const bp = mesh(new THREE.BoxGeometry(9, 150, 3), M.alu2, bg); bp.position.copy(base).addScaledVector(n, 2.2).addScaledVector(ax, 40); bp.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(V(0, 0, 1), ax, n));
+      const A = 4.5, e2 = new THREE.Vector3().crossVectors(ax, n.clone().negate()), xl = n.clone().negate().multiplyScalar(Math.cos(A / 2)).addScaledVector(e2, -Math.sin(A / 2)), yl = new THREE.Vector3().crossVectors(ax, xl);
+      [34, 104].forEach(h => { const m = mesh(new THREE.TorusGeometry(38.6, 2.1, 8, 40, A), M.alu2, bg); m.position.copy(c0).addScaledVector(ax, h); m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(xl, yl, ax)); });
+      cyl(base.clone().addScaledVector(ax, -32).addScaledVector(n, 2), c0.clone().addScaledVector(ax, -2.5).addScaledVector(n, 14), 2.6, 2.6, M.alu2, bg, 8);
+    };
+    bottle(dDT.clone().multiplyScalar(0.4 * Ldt).addScaledVector(nDT, rDT), dDT, nDT);
+    if (g.stCC > 400 && 214 < g.stCC - 60) bottle(sAx.clone().multiplyScalar(150).addScaledVector(nST, rST), sAx, nST);
+}
 function buildFrame() {
   const fr = new THREE.Group(); addTo(fr); parts.frame = fr;
   const mt = M.frame, R = g.R, dz = SPEC.dropZ, tireHalf = b.rearTire / 2;
@@ -860,28 +892,170 @@ function buildFrame() {
     if (!carbon) { boss(V(R.x - 6, R.y + 25, s * (dz + 3)), V(0, 0, s), fr); cyl(V(R.x, R.y, s * (dz + 3.4)), V(R.x, R.y, s * (dz + 9.5)), 9.5, 9, M.steel, fr, 6); }       // 아일렛 · 액슬 너트
     else cyl(V(R.x, R.y, s * (dz + 3.4)), V(R.x, R.y, s * (dz + 6.5)), 8, 6.5, M.ano, fr, 20);                                                     // 스루액슬 캡
   });
-  if (st.bottle) {
-    // 물병 + 케이지: base = 아래쪽 보스가 있는 튜브 표면 점, ax = 튜브 방향, n = 바깥 방향
-    const bottle = (base, ax, n) => {
-      const bg = new THREE.Group(); fr.add(bg);
-      const c0 = base.clone().addScaledVector(n, 41).addScaledVector(ax, -30), lat = pr => new THREE.LatheGeometry(pr.map(([r, y]) => new THREE.Vector2(r, y)), 36);
-      const set = m => { m.position.copy(c0); m.quaternion.setFromUnitVectors(UPY, ax); return m; };
-      set(mesh(lat([[0, 0], [30, 0], [36.5, 6], [36.5, 118], [33.5, 126], [33.5, 134], [36.5, 142], [36.5, 160], [27, 176], [19, 181]]), M.bottle, bg));
-      set(mesh(lat([[19, 180], [19.5, 196], [12, 199], [12, 209], [0, 209]]), M.black, bg));
-      // 케이지: 등판 + 병을 감싸는 고리 2개 + 아래 받침
-      const bp = mesh(new THREE.BoxGeometry(9, 150, 3), M.alu2, bg); bp.position.copy(base).addScaledVector(n, 2.2).addScaledVector(ax, 40); bp.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(V(0, 0, 1), ax, n));
-      const A = 4.5, e2 = new THREE.Vector3().crossVectors(ax, n.clone().negate()), xl = n.clone().negate().multiplyScalar(Math.cos(A / 2)).addScaledVector(e2, -Math.sin(A / 2)), yl = new THREE.Vector3().crossVectors(ax, xl);
-      [34, 104].forEach(h => { const m = mesh(new THREE.TorusGeometry(38.6, 2.1, 8, 40, A), M.alu2, bg); m.position.copy(c0).addScaledVector(ax, h); m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(xl, yl, ax)); });
-      cyl(base.clone().addScaledVector(ax, -32).addScaledVector(n, 2), c0.clone().addScaledVector(ax, -2.5).addScaledVector(n, 14), 2.6, 2.6, M.alu2, bg, 8);
-    };
-    bottle(dDT.clone().multiplyScalar(0.4 * Ldt).addScaledVector(nDT, rDT), dDT, nDT);
-    if (g.stCC > 400 && 214 < g.stCC - 60) bottle(sAx.clone().multiplyScalar(150).addScaledVector(nST, rST), sAx, nST);
-  }
+  if (st.bottle) buildBottles(fr, rDT, rST);
   if (carbon) return;
   // 브레이크 브리지
   const bb2 = P3({ x: g.ssTop.x * 0.5 + R.x * 0.5, y: g.ssTop.y * 0.5 + R.y * 0.5 });
   cyl(V(bb2.x + 6, bb2.y + 10, -clear + 2), V(bb2.x + 6, bb2.y + 10, clear - 2), 6, 6, mt, fr);
   boss(V(bb2.x + 6, bb2.y + 10, 0).addScaledVector(V(-0.5, -0.86, 0), 6), V(-0.5, -0.86, 0), fr, false);     // 펜더 마운트
+}
+
+// ─────────── 실제 모델 형태 (looks.js + 블렌더 부품 parts.glb) ───────────
+// 튜브는 지오메트리 수치로 그때그때 그리고, 주조·단조 부품은 블렌더 모델을 튜브가 끝나는 자리에 놓음. 폭이 달라지는 부품은 꼭짓점을 옮겨 맞춤.
+//  원본 스크립트: ./src/frame-parts/ . parts.glb 를 못 받으면 예전 방식(buildFrame · buildFork)으로 그림
+const PARTS = { ready: false };
+function loadParts() {
+  new GLTFLoader().load('./parts.glb?v=1', gl => {
+    gl.scene.traverse(o => { if (o.isMesh) PARTS[o.name] = o.geometry; }); PARTS.ready = true; rebuild();
+  }, undefined, e => console.warn('parts', e));
+}
+function partGeo(name, warp) {
+  const geo = PARTS[name].clone(), p = geo.attributes.position; geo.deleteAttribute('uv');
+  if (warp) { const v = new THREE.Vector3(); for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); warp(v); p.setXYZ(i, v.x, v.y, v.z); } geo.computeVertexNormals(); }
+  const uv = new Float32Array(p.count * 2), n = geo.attributes.normal; for (let i = 0; i < p.count; i++) { uv[i * 2] = (Math.abs(n.getX(i)) > 0.7 ? p.getZ(i) : p.getX(i)) / 90; uv[i * 2 + 1] = (Math.abs(n.getY(i)) > 0.7 ? p.getZ(i) : p.getY(i)) / 90; }
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); return geo;
+}
+function part(name, mat, parent, pos, rz = 0, s = 1, warp) { const m = mesh(partGeo(name, warp), mat, parent); m.position.copy(pos); m.rotation.z = rz; m.scale.z = s; return m; }
+const smooth = (a, c, x) => { const t = Math.min(1, Math.max(0, (x - a) / (c - a))); return t * t * (3 - 2 * t); };
+// 단면이 변하는 관: 곡선을 따라 가로(z) 반폭 w(t), 세로 반높이 h(t), 모서리 e(t) (2 = 타원, 클수록 네모)
+function tubeLoft(points, sec, mat, parent, segs = 56, ring = 32, ctype = 'centripetal') {
+  const cv = new THREE.CatmullRomCurve3(points, false, ctype, 0.5), pos = [], uv = [], idx = [], zA = V(0, 0, 1), per = 90;
+  for (let i = 0; i <= segs; i++) {
+    const t = i / segs, p = cv.getPointAt(t), T = cv.getTangentAt(t), W = zA.clone().addScaledVector(T, -T.z).normalize(), Hh = new THREE.Vector3().crossVectors(W, T).normalize(), s = sec(t), e = 2 / (s.e || 2);
+    for (let j = 0; j <= ring; j++) { const a = j / ring * Math.PI * 2, c = Math.cos(a), q = Math.sin(a), x = Math.sign(c) * Math.pow(Math.abs(c), e) * s.w, y = Math.sign(q) * Math.pow(Math.abs(q), e) * s.h; pos.push(p.x + W.x * x + Hh.x * y, p.y + W.y * x + Hh.y * y, p.z + W.z * x + Hh.z * y); uv.push(j / ring * (s.w + s.h) * 3.14 / per, t * cv.getLength() / per); }
+  }
+  for (let i = 0; i < segs; i++) for (let j = 0; j < ring; j++) { const a = i * (ring + 1) + j, c = a + ring + 1; idx.push(a, a + 1, c, a + 1, c + 1, c); }
+  [0, segs].forEach(i => { const c = pos.length / 3, p = cv.getPointAt(i / segs); pos.push(p.x, p.y, p.z); uv.push(0, 0); for (let j = 0; j < ring; j++) { const a = i * (ring + 1) + j; i ? idx.push(c, a, a + 1) : idx.push(c, a + 1, a); } });
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();
+  { const n = geo.attributes.normal; for (let i = 0; i <= segs; i++) { const a = i * (ring + 1), c = a + ring, v = V(n.getX(a) + n.getX(c), n.getY(a) + n.getY(c), n.getZ(a) + n.getZ(c)).normalize(); n.setXYZ(a, v.x, v.y, v.z); n.setXYZ(c, v.x, v.y, v.z); } }
+  const m = mesh(geo, mat, parent); m.userData.curve = cv; return m;
+}
+const tube = (a, c, r, parent, mat = M.frame) => tubeLoft([a, c], () => ({ w: r, h: r }), mat, parent, 1, 48);
+
+// 각진 블록 글자 (모서리를 깎은 굵은 획). 3 x 4 칸 뼈대를 굵은 선으로 그림
+const GLYPH = { A: ['0,4 0,1 1,0 2,0 3,1 3,4', '0,2.5 3,2.5'], B: ['0,0 0,4 2.4,4 3,3.4 3,2.5 2.4,2 0,2', '0,0 2.4,0 3,.6 3,1.5 2.4,2'], C: ['3,1.1 3,.6 2.4,0 .6,0 0,.6 0,3.4 .6,4 2.4,4 3,3.4 3,2.9'], D: ['0,0 0,4 2.2,4 3,3.2 3,.8 2.2,0 0,0'], E: ['3,0 0,0 0,4 3,4', '0,2 2.4,2'], F: ['3,0 0,0 0,4', '0,2 2.4,2'], G: ['3,1 3,.6 2.4,0 .6,0 0,.6 0,3.4 .6,4 2.4,4 3,3.4 3,2.1 1.7,2.1'], H: ['0,0 0,4', '3,0 3,4', '0,2 3,2'], I: ['.2,0 .2,4'], J: ['3,0 3,3.4 2.4,4 .6,4 0,3.4 0,2.8'], K: ['0,0 0,4', '3,0 .4,2 3,4'], L: ['0,0 0,4 3,4'], M: ['0,4 0,0 1.8,2 3.6,0 3.6,4'], N: ['0,4 0,0 3,4 3,0'], O: ['.6,0 0,.6 0,3.4 .6,4 2.4,4 3,3.4 3,.6 2.4,0 .6,0'], P: ['0,4 0,0 2.4,0 3,.6 3,1.7 2.4,2.3 0,2.3'], Q: ['.6,0 0,.6 0,3.4 .6,4 2.4,4 3,3.4 3,.6 2.4,0 .6,0', '1.8,2.8 3.2,4.3'], R: ['0,4 0,0 2.4,0 3,.6 3,1.6 2.4,2.2 0,2.2', '1.6,2.2 3,4'], S: ['3,1 3,.6 2.4,0 .6,0 0,.6 0,1.5 .6,2 2.4,2 3,2.5 3,3.4 2.4,4 .6,4 0,3.4 0,3'], T: ['0,0 3.2,0', '1.6,0 1.6,4'], U: ['0,0 0,3.4 .6,4 2.4,4 3,3.4 3,0'], V: ['0,0 1.6,4 3.2,0'], W: ['0,0 .8,4 2,1.4 3.2,4 4,0'], X: ['0,0 3,4', '3,0 0,4'], Y: ['0,0 1.6,2 3.2,0', '1.6,2 1.6,4'], Z: ['0,0 3,0 0,4 3,4'], "'": ['.2,0 .2,1'], '0': ['.6,0 0,.6 0,3.4 .6,4 2.4,4 3,3.4 3,.6 2.4,0 .6,0'], '1': ['0,.6 .8,0 .8,4'], '4': ['2.4,4 2.4,0 0,2.8 3.2,2.8'] };
+const glyphW = c => c === ' ' ? 1.6 : (GLYPH[c] || []).reduce((w, s) => Math.max(w, ...s.split(' ').map(p => +p.split(',')[0])), 0);
+const blockW = (txt, u) => [...txt].reduce((w, c) => w + (glyphW(c) + 1.65) * u, -0.65 * u);
+function blockText(x, txt, u, col, line) {       // 가운데 맞춤, u = 칸 크기(px)
+  const run = (lw, c) => { x.lineWidth = lw; x.strokeStyle = c; x.lineJoin = 'bevel'; x.lineCap = 'butt'; let px = -blockW(txt, u) / 2 + u / 2; [...txt].forEach(ch => { (GLYPH[ch] || []).forEach(s => { const q = s.split(' ').map(p => p.split(',').map(Number)), cl = s.split(' ')[0] === s.split(' ').at(-1); x.beginPath(); q.forEach(([a, d], i) => x[i ? 'lineTo' : 'moveTo'](px + a * u, (d - 2) * u)); if (cl) x.closePath(); x.stroke(); }); px += (glyphW(ch) + 1.65) * u; }); };
+  if (line) { x.lineCap = 'square'; run(1.42 * u, line); } run(1.02 * u, col);
+}
+// 튜브에 두르는 글자. t0 = 튜브 위 가운데 자리, up: 글자가 a → c 로 읽힘 (드라이브 쪽). 반대쪽은 뒤집어 바로 읽히게
+function tubeDecal(a, c, r, t0, h, txt, col, line, parent, hand) {
+  const d = new THREE.Vector3().subVectors(c, a), Lf = d.length(), R = r + 0.2, W = 1024, k = W / (2 * Math.PI * R), u = h * k / 5;
+  const cv = document.createElement('canvas'), x = cv.getContext('2d'); let wpx = hand ? txt.length * h * k * 0.62 : blockW(txt, u) + 3 * u;
+  cv.width = W; cv.height = Math.ceil(Math.min(wpx, Lf * 0.9 * k)); const L = cv.height / k;
+  [[W * 0.5, -1], [0, 1], [W, 1]].forEach(([cx, s]) => {
+    x.save(); x.translate(cx, cv.height / 2); x.rotate(s * Math.PI / 2);
+    if (hand) { x.font = `600 ${h * k}px "Segoe Print","Bradley Hand","Comic Sans MS",cursive`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = col; x.fillText(txt, 0, 0, cv.height * 0.98); } else blockText(x, txt, u, col, line);
+    x.restore();
+  });
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 16;
+  const mat = new THREE.MeshPhysicalMaterial({ map: tex, transparent: true, roughness: M.frame.roughness, clearcoat: M.frame.clearcoat, clearcoatRoughness: M.frame.clearcoatRoughness, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(R, R, L, 64, 1, true, Math.PI, Math.PI * 2), mat); addTo(m, parent);
+  m.position.copy(a).addScaledVector(d, t0); m.quaternion.setFromUnitVectors(UPY, d.normalize()); return m;
+}
+// 헤드 배지: 위아래가 뾰족한 황동 판에 돋을새김
+function headBadge(rHT, parent) {
+  const hl = P3(g.T).distanceTo(P3(g.B)), h = Math.min(62, hl * 0.6), A = 1.15, w = rHT * A, N = 24, K = 40, pos = [], uv = [], idx = [], u = P3(g.u), n = P3(g.n), c = P3(g.T).lerp(P3(g.B), 0.46);
+  for (let i = 0; i <= K; i++) { const t = i / K * 2 - 1, at = Math.abs(t), hw = at > 0.8 ? 0.62 * (1 - (at - 0.8) / 0.2 * 0.75) : at > 0.66 ? 0.62 : 0.62 + 0.38 * Math.sqrt(1 - Math.pow(at / 0.66, 2) * 0.86);
+    for (let j = 0; j <= N; j++) { const q = (j / N * 2 - 1) * hw, a = q * A / 2, R = rHT + 0.9 - (j === 0 || j === N ? 0.9 : 0); const p = c.clone().addScaledVector(u, t * h / 2).addScaledVector(n, R * Math.cos(a)); pos.push(p.x, p.y, R * Math.sin(a)); uv.push(q / 2 + 0.5, 0.5 - t / 2); } }
+  for (let i = 0; i < K; i++) for (let j = 0; j < N; j++) { const a = i * (N + 1) + j, d = a + N + 1; idx.push(a, d, a + 1, a + 1, d, d + 1); }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();
+  const draw = (x, W, Hh) => { x.fillStyle = '#555'; x.fillRect(0, 0, W, Hh); x.strokeStyle = '#eee'; x.lineWidth = 5; x.beginPath(); x.ellipse(W / 2, Hh / 2, W * 0.41, Hh * 0.3, 0, 0, 7); x.stroke(); [0.13, 0.87].forEach((q, i) => { x.save(); x.translate(W / 2, Hh * q); blockText(x, i ? 'BIKES' : 'CRUST', 7, '#fff'); x.restore(); });
+    x.lineWidth = 3; for (let i = 0; i < 26; i++) { const y = Hh * (0.27 + i * 0.018), a = W * 0.34 * Math.sqrt(Math.max(0, 1 - Math.pow((y / Hh - 0.5) / 0.27, 2))); x.strokeStyle = i % 2 ? '#aaa' : '#ddd'; x.beginPath(); for (let k = -a; k <= a; k += 4) x[k === -a ? 'moveTo' : 'lineTo'](W / 2 + k, y + 5 * Math.sin(k * 0.09 + i * 1.7)); x.stroke(); } };
+  const mat = new THREE.MeshStandardMaterial({ color: '#b8934a', metalness: 1, roughness: 0.32, side: THREE.DoubleSide, normalMap: normalTex('badge', 256, 512, draw, [1, 1], 3) });
+  return mesh(geo, mat, parent);
+}
+const RD = { };    // 뒷변속기가 매달리는 자리 (buildDrive 가 씀)
+function buildFrameReal(K) {
+  const fr = new THREE.Group(); addTo(fr); parts.frame = fr; parts.stay = {};
+  const mt = M.frame, R = P3(g.R), sAx = P3(g.s), uAx = P3(g.u), zAx = V(0, 0, 1), O3 = V();
+  const Jst = P3(g.Jst), Jtt = P3(g.Jtt), Jdt = P3(g.Jdt), dTT = Jtt.clone().sub(Jst).normalize(), dDT = Jdt.clone().normalize();
+  const rST = b.stDia / 2, rTT = b.ttDia / 2, rDT = b.dtDia / 2, rHT = b.htDia / 2, rBB = 20.5, rCS = b.csDia / 2, rSS = b.ssDia / 2;
+  lathe([[17.4, -34], [rBB - 0.8, -34], [rBB, -33.2], [rBB, 33.2], [rBB - 0.8, 34], [17.4, 34], [17.4, -34]], mt, fr, 64);
+  tube(O3, P3(g.stTop), rST, fr); tube(Jst, Jtt, rTT, fr); tube(O3, Jdt, rDT, fr);
+  const htTop = P3(g.T), htBot = P3(g.B); tube(htBot, htTop, rHT, fr);
+  // TIG 용접 비드 (도장 아래라 낮고 고름)
+  const wd = 1.7;
+  weld(Jtt.clone().addScaledVector(dTT, -70), dTT, rTT, P3(g.T), uAx, rHT, fr, wd); weld(Jdt.clone().addScaledVector(dDT, -70), dDT, rDT, P3(g.T), uAx, rHT, fr, wd);
+  weld(Jst.clone().addScaledVector(dTT, 70), dTT.clone().negate(), rTT, O3, sAx, rST, fr, wd); weld(dDT.clone().multiplyScalar(90), dDT.clone().negate(), rDT, O3, zAx, rBB, fr, wd); weld(sAx.clone().multiplyScalar(90), sAx.clone().negate(), rST, O3, zAx, rBB, fr, wd);
+  if (K.badge) headBadge(rHT, fr);
+  // 시트 바인더
+  const sr = Math.atan2(g.s.y, g.s.x) - Math.PI / 2;
+  { const p = P3(g.stTop).addScaledVector(sAx, -10); part('binder', mt, fr, p, sr); part('binderbolt', M.steel, fr, p, sr); cyl(P3(g.stTop).addScaledVector(sAx, -0.3), P3(g.stTop).addScaledVector(sAx, 0.4), b.postDia / 2 + 0.2, b.postDia / 2 + 0.2, M.dark, fr, 32); }
+  // 뒤 드롭아웃과 스테이
+  const dz = SPEC.dropZ + 5, tireHalf = b.rearTire / 2, clear = Math.max(44, tireHalf + 5 + rCS), aCS = Math.atan2(-R.y, -R.x), rot = aCS + 8 * D, ST = P3(g.ssTop);
+  const loc = (x, y, z = 0) => V(R.x + x * Math.cos(rot) - y * Math.sin(rot), R.y + x * Math.sin(rot) + y * Math.cos(rot), z);
+  const cE = [34 * Math.cos(-8 * D), 34 * Math.sin(-8 * D)], aS = Math.atan2(ST.y - R.y, ST.x - R.x) - rot, sE = [32 * Math.cos(56 * D), 32 * Math.sin(56 * D)];
+  const Lcs = Math.hypot(R.x, R.y), along = (t, z, up = 0) => V(R.x * t - Math.sin(aCS) * up, R.y * t + Math.cos(aCS) * up, z);
+  [-1, 1].forEach(s => {
+    part(s > 0 ? 'dropR' : 'dropL', mt, fr, V(R.x, R.y, s * dz), rot, s);
+    const yk = K.yoke && s > 0, ce = loc(...cE, s * dz), tE = 1 - 34 / Lcs;
+    const pts = yk ? [along(0.035, 24), along(0.12, 31), along(0.24, 36.5), along(0.31, clear - 2), along(0.6, clear + 5), ce] : [along(0.035, s * 22), along(0.14, s * 31), along(0.32, s * clear), along(0.62, s * (clear + 5)), ce];
+    const cs = tubeLoft(pts, t => {
+      const taper = 1 - 0.24 * smooth(0.45, 1, t);
+      if (yk) { const f = 1 - smooth(0.24, 0.36, t); return { w: rCS * taper * (1 - f) + 6.2 * f, h: rCS * taper * (1 - f) + (12.5 + 2.5 * smooth(0, 0.22, t)) * f, e: 2 + 5 * f }; }
+      const dent = Math.exp(-Math.pow((t - 0.34) / 0.11, 2)); return { w: rCS * taper * (1 - 0.26 * dent), h: rCS * taper * (1 + 0.1 * dent) };
+    }, mt, fr, 90, 36); parts[s < 0 ? 'csL' : 'csR'] = cs.userData.curve;
+    if (!yk) { const d = pts[1].clone().sub(pts[0]).normalize(); weld(pts[0].clone().addScaledVector(d, 45), d.clone().negate(), rCS, O3, zAx, rBB, fr, 1.5); }
+    // 시트스테이: 시트튜브 옆에 비스듬히 붙고 타이어 옆에서 벌어짐
+    const se = loc(...sE, s * dz), top = ST.clone().setZ(s * (rST - 1)), p1 = ST.clone().lerp(R, 0.17).setZ(s * (rST + 10)), p2 = ST.clone().lerp(R, 0.42).setZ(s * Math.max(clear - 4, 40)), p3 = ST.clone().lerp(R, 0.72).setZ(s * (clear + 10));
+    const ss = sweep([top, p1, p2, p3, se], t => rSS * (1 - 0.16 * smooth(0.6, 1, t)), mt, fr, 72, 20, 'centripetal'); parts.stay[s] = ss.userData.curve;
+    // 케이블·랙용 고리와 랙 보스
+    [0.3, 0.62].forEach(t => { const q = ss.userData.curve.getPointAt(t), T = ss.userData.curve.getTangentAt(t), nn = V(T.y, -T.x, 0).normalize().negate(); if (nn.x > 0) nn.negate(); boss(q.clone().addScaledVector(nn, rSS - 1), nn, fr); });
+    [0.3, 0.75].forEach(t => { const q = cs.userData.curve.getPointAt(t); cyl(q.clone().add(V(0, -rCS + 1, 0)), q.clone().add(V(0, -rCS - 4, 0)), 3.2, 3.2, mt, fr, 12); });
+  });
+  // 시트스테이 브리지 (위로 살짝 굽은 가는 관)
+  { const q = ST.clone().lerp(R, 0.3), cv = parts.stay[1], pt = [...Array(40)].map((_, i) => cv.getPointAt(i / 39)).reduce((m, p) => Math.abs(p.distanceTo(V(q.x, q.y, p.z))) < Math.abs(m.distanceTo(V(q.x, q.y, m.z))) ? p : m), up = P3(g.s).multiplyScalar(9).add(V(-3, 0, 0));
+    sweep([pt.clone().setZ(-pt.z), pt.clone().setZ(-pt.z * 0.5).add(up), pt.clone().setZ(pt.z * 0.5).add(up), pt], 5.2, mt, fr, 32, 14, 'centripetal'); boss(pt.clone().setZ(0).add(up).addScaledVector(sAx, -4), sAx.clone().negate(), fr); }
+  cyl(along(0.17, -32), along(0.17, 32), 6, 6, mt, fr, 20);                                                     // 체인스테이 브리지
+  part('hanger', M.ano, fr, V(R.x, R.y, dz + 6.2), rot);
+  { const h = loc(-9, -28, dz + 10); RD.p = h; RD.on = true; }
+  zcyl(V(R.x, R.y, 0), 6.1, 2 * dz + 10, M.ano, fr, 24); cyl(V(R.x, R.y, -dz - 5), V(R.x, R.y, -dz - 9), 10, 9, M.ano, fr, 32);
+  // 플랫 마운트 자리 (왼쪽 체인스테이 위 원기둥 두 개)
+  if (SPEC.disc) [32, 66].forEach(d => { const q = cvAt(parts.csL, R, d + 4); cyl(q, q.clone().add(V(-Math.sin(aCS) * 15, Math.cos(aCS) * 15, 5)), 6.4, 6.2, mt, fr, 24); });
+  // 물병 보스, 다운튜브 밑 보스 · 케이블 가이드
+  const nDT = V(-dDT.y, dDT.x, 0), nST = V(sAx.y, -sAx.x, 0), Ldt = Jdt.length(), onDT = (t, k, r = rDT) => dDT.clone().multiplyScalar(t).addScaledVector(nDT, k * r);
+  [0.4 * Ldt, 0.4 * Ldt + 64].forEach(t => boss(onDT(t, 1), nDT, fr)); [150, 214].forEach(t => { if (t < g.stCC - 60) boss(sAx.clone().multiplyScalar(t).addScaledVector(nST, rST), nST, fr); });
+  [0.13 * Ldt, 0.13 * Ldt + 64].forEach(t => boss(onDT(t, -1), nDT.clone().negate(), fr));
+  if (K.guides) { const gm = K.guides === 'brass' ? new THREE.MeshStandardMaterial({ color: '#c9a03c', metalness: 1, roughness: 0.3 }) : M.ano, q0 = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(dDT, nDT, zAx));
+    SPEC.guides = [0.19, 0.5, 0.84].map(t => { const p = onDT(t * Ldt, -1, rDT + 3.4), m = mesh(plateGeo(15, 6.5, 22, 1.5), gm, fr); m.position.copy(p); m.quaternion.copy(q0); cyl(p.clone().addScaledVector(nDT, -3), p.clone().addScaledVector(nDT, -5.4), 3.6, 3.3, M.steel, fr, 16); return p; }); }
+  if (st.bottle) buildBottles(fr, rDT, rST);
+  // 글자
+  if (st.decal) { const [, , c1, c2] = SPEC.paint || [0, 0, '#f4f1ea', '#1c1c1c'];
+    if (K.dt) tubeDecal(O3, Jdt, rDT, 0.57, rDT * 1.12, K.dt, c1, c2, fr); if (K.tt) tubeDecal(Jst, Jtt, rTT, 0.2, rTT * 1.02, K.tt, c1, c2, fr);
+    if (K.cs) { const a = parts.csL.getPointAt(0.42), c = parts.csL.getPointAt(0.78); tubeDecal(c, a, rCS * 1.0, 0.5, 9.5, K.cs, '#17171c', null, fr, true); } }
+}
+// 곡선에서 점 c 로부터 거리가 d 인 자리
+function cvAt(cv, c, d) { let best = null, bd = 1e9; for (let i = 0; i <= 160; i++) { const p = cv.getPointAt(i / 160), e = Math.abs(Math.hypot(p.x - c.x, p.y - c.y) - d); if (e < bd) { bd = e; best = p; } } return best; }
+function buildForkReal(K) {
+  const fk = new THREE.Group(); addTo(fk); parts.fork = fk; parts.blade = {};
+  const C = P3(g.C), F = P3(g.F), u = P3(g.u), n = P3(g.n), mt = M.frame, rB = 13, bz = Math.max(36, b.frontTire / 2 + 5 + rB), fz = SPEC.frontZ + 6.5, L = b.forkLen, rk = b.rake, ur = Math.atan2(-u.y, -u.x) - Math.PI / 2;
+  lathe0(C, P3(g.B), fk);
+  cyl(C.clone().addScaledVector(u, -2.5), C, 19.5, 18.6, mt, fk, 40);
+  part('crown', mt, fk, C, ur, 1, v => { const a = Math.abs(v.z), k = smooth(12, 30, a); v.z += Math.sign(v.z) * (bz - 46) * k; });
+  const at = (d, z, k) => C.clone().addScaledVector(u, d).addScaledVector(n, k).setZ(z), bend = K.bend == null ? 0.6 : K.bend;
+  const off = t => bend >= 1 ? rk * t : (t < bend ? 0 : rk * Math.pow((t - bend) / (1 - bend), 1.75));
+  [-1, 1].forEach(s => {
+    const zt = t => s * (bz + (fz - bz) * smooth(0.12, 0.95, t)), ts = [0.06, 0.2, 0.36, 0.5, 0.62, 0.72, 0.81, 0.89], dTip = at(L * 0.9, 0, off(0.9)).sub(F).setZ(0).normalize();
+    const pe = F.clone().addScaledVector(dTip, 30).setZ(s * fz), pts = [...ts.map(t => at(L * t, zt(t), off(t))), pe];
+    const bl = tubeLoft(pts, t => { const k = 1 - 0.36 * smooth(0.35, 1, t); return { w: rB * k * (0.9 + 0.1 * smooth(0.3, 0.9, t)), h: rB * k * (1.08 - 0.08 * smooth(0.3, 0.9, t)) }; }, mt, fk, 90, 32);
+    parts.blade[s] = bl.userData.curve; part('tip', mt, fk, V(F.x, F.y, s * fz), Math.atan2(dTip.y, dTip.x) - 118 * D, s);
+    [0.4, 0.52, 0.64].forEach(t => { const q = bl.userData.curve.getPointAt(t); boss(q.clone().setZ(q.z + s * (rB * 0.8)), V(0, 0, s), fk); });
+    { const q = bl.userData.curve.getPointAt(0.8), T = bl.userData.curve.getTangentAt(0.8), nn = V(T.y, -T.x, 0).normalize(); if (nn.x > 0) nn.negate(); boss(q.clone().addScaledVector(nn, 8), nn, fk, false); }
+  });
+  zcyl(V(F.x, F.y, 0), 6.1, 2 * fz + 12, M.ano, fk, 24); cyl(V(F.x, F.y, -fz - 6), V(F.x, F.y, -fz - 10), 10, 9, M.ano, fk, 32); cyl(V(F.x, F.y, fz + 6), V(F.x, F.y, fz + 7.5), 8, 7, M.ano, fk, 32);
+}
+// 헤드셋 아래컵: a(크라운) → c(헤드튜브 밑)
+function lathe0(a, c, parent) { const d = new THREE.Vector3().subVectors(c, a), L = d.length(), r = b.htDia / 2, m = mesh(new THREE.LatheGeometry([[r - 4, 0], [r + 0.8, 0.8], [r + 2.8, L * 0.4], [r + 2.8, L * 0.75], [r + 0.6, L], [r - 4, L]].map(([x, y]) => new THREE.Vector2(x, y)), 56), M.ano, parent); m.position.copy(a); m.quaternion.setFromUnitVectors(UPY, d.normalize()); return m; }
+// 플랫 마운트 캘리퍼 두 개
+function flatCalipers() {
+  const mat = st.comp === 'silver' ? M.alu : M.ano, R = P3(g.R), F = P3(g.F), a = Math.atan2(-R.y, -R.x), q = cvAt(parts.csL, R, 53);
+  part('fmcal', mat, G, V(q.x - Math.sin(a) * 14, q.y + Math.cos(a) * 14, -(SPEC.dropZ - 15)), a);
+  const cv = parts.blade[-1], p = cvAt(cv, F, 76), p2 = cvAt(cv, F, 106), e = Math.atan2(p2.y - p.y, p2.x - p.x);
+  part('fmcal', mat, G, V(p.x - Math.sin(e) * 11, p.y + Math.cos(e) * 11, -(SPEC.frontZ - 12)), e);
+  SPEC.calF = V(p.x, p.y, p.z);
 }
 
 // 스페이스 프레임 (몰튼 SST): 헤드튜브와 시트튜브 사이를 가는 튜브 트러스 두 개가 가운데 분리 조인트(킹핀)에서 만나는 구조.
@@ -1057,8 +1231,8 @@ function wheel(center, bsd, tire, hubHalf, isRear) {
     for (let j2 = 0; j2 < nB; j2++) { const ld = j2 % 2 ? 1 : -1, a = (Math.floor(j2 / 2) + 0.5) / (nB / 2) * TAU + ld * 0.14; list.push([hp(a, -sideA), rp(a + ld * TAU / nB * 2.2, -sideA)]); }
   } else {
     for (let i2 = 0; i2 < N; i2++) {      // 3크로스 비슷하게
-      const side = i2 % 2 ? 1 : -1, kq = Math.floor(i2 / 2), ld = (kq % 2) ? 1 : -1, a = (kq / (N / 2)) * TAU + (side > 0 ? Math.PI / N : 0);
-      list.push([hp(a, side), rp(a + ld * (3 * TAU / (N / 2)) * 0.5, side)]);
+      const side = i2 % 2 ? 1 : -1, kq = Math.floor(i2 / 2), ld = (kq % 2) ? 1 : -1, a = i2 / N * TAU;
+      list.push([hp(a - ld * (N >= 28 ? 5 : 3) * TAU / N, side), rp(a, side)]);
     }
   }
   const sp = new THREE.InstancedMesh(ws ? new THREE.BoxGeometry(ws.blade, 1, 1.1) : new THREE.CylinderGeometry(1, 1, 1, 6), ws ? M.carbonSpoke : M.steel, list.length);
@@ -1128,6 +1302,7 @@ function buildWheels() {
       const geo = new THREE.ExtrudeGeometry(sh, { depth: 1.8, bevelEnabled: false, curveSegments: 28 }); geo.translate(0, 0, -0.9);
       const m = mesh(geo, M.rotor, w); m.position.z = z;
       // 캘리퍼 (바퀴와 같이 돌지 않게 프레임 쪽에)
+      if (PARTS.ready && SPEC.look) return;
       const c = caliper(st.brake); G.add(c);
       const wp = w.position; c.position.set(wp.x + toward.x * (r - 8), wp.y + toward.y * (r - 8), z);
       c.rotation.z = Math.atan2(toward.y, toward.x) + Math.PI / 2;
@@ -1202,10 +1377,18 @@ function buildDrive() {
   cogs.forEach((c, i) => gear(c, cogZ(i), 1.8, i % 2 ? M.alu2 : M.alu, cas, 14));
   const zc = cogZ(useI), rc = cogs[useI] * 12.7 / (2 * Math.PI);
   // 뒷변속기
-  const U = V(R.x + 6, R.y - rc - 24, zc + 2), Lp = V(R.x + 26, R.y - rc - 86, zc + 2);
+  const U = RD.on ? V(RD.p.x + 14, Math.min(RD.p.y - 43, R.y - rc - 18), zc + 2) : V(R.x + 6, R.y - rc - 24, zc + 2), Lp = RD.on ? V(U.x + 22, U.y - 56, zc + 2) : V(R.x + 26, R.y - rc - 86, zc + 2);
   const rd = new THREE.Group(); addTo(rd);
   [U, Lp].forEach(p => { const pu = gear(11, p.z, 4, M.dark, rd, 3); pu.position.set(p.x, p.y, 0); });
-  { // 케이지 양쪽 판, P 너클, 평행사변형 링크 2장, B 너클, 행어
+  if (RD.on) {
+    // 블렌더 몸체: 행어 볼트에 매달리고, P 너클이 지금 물린 스프라켓 바로 바깥까지 안쪽으로 들어감
+    const bm = st.comp === 'silver' ? M.alu : M.ano, ca = Math.atan2(Lp.y - U.y, Lp.x - U.x) + Math.PI / 2, cl2 = Math.hypot(Lp.x - U.x, Lp.y - U.y) / 56, dzP = zc + 25 - (RD.p.z + 6), dyP = U.y + 5 - (RD.p.y - 38);
+    part('rdbody', bm, rd, RD.p, 0, 1, v => { const k = smooth(-8, -30, v.y); v.z += dzP * k; v.y += dyP * k; v.x += 3 * k; }); cyl(RD.p.clone().add(V(0, 0, 9)), RD.p.clone().add(V(0, 0, 14)), 6.4, 6, M.steel, rd, 24);
+    [[zc + 9, bm], [zc - 5, M.ano]].forEach(([z, mt]) => { const m = part('rdcage', mt, rd, V(U.x, U.y, z), ca); m.scale.y = cl2; });
+    [U, Lp].forEach(q => { cyl(V(q.x, q.y, zc - 6.5), V(q.x, q.y, zc + 11.5), 4, 4, M.steel, rd, 20); });
+    const cq = cvAt(parts.csR, R, 118), cd2 = cvAt(parts.csR, R, 100); cyl(cq.clone().add(V(0, -13, 0)), cd2.clone().add(V(0, -13, 0)), 3.4, 3.4, M.alu2, rd, 12);
+    sweep([cd2.clone().add(V(0, -13, 0)), V(R.x + 34, R.y - 24, SPEC.dropZ + 16), V(R.x - 40, R.y - 14, SPEC.dropZ + 24), V(R.x - 62, R.y - 34, SPEC.dropZ + 22), RD.p.clone().add(V(-20, -10, 9))], 2.4, M.black, rd, 48, 8, 'centripetal');
+  } else { // 케이지 양쪽 판, P 너클, 평행사변형 링크 2장, B 너클, 행어
     const bm = st.comp === 'silver' ? M.alu : M.ano, cd = Math.hypot(Lp.x - U.x, Lp.y - U.y), ca = Math.atan2(Lp.y - U.y, Lp.x - U.x);
     [zc - 5.2, zc + 9].forEach(z => { const m = mesh(armGeo(cd, 13.5, 11.5, 1.8, 0.5), bm, rd); m.position.set(U.x, U.y, z); m.rotation.z = ca; });
     [U, Lp].forEach(q => cyl(V(q.x, q.y, zc - 6.5), V(q.x, q.y, zc + 11.5), 3, 3, M.steel, rd, 6));
@@ -1266,11 +1449,11 @@ function buildCockpit() {
   const t1 = T.clone().addScaledVector(up, b.upperStack), t2 = t1.clone().addScaledVector(up, b.spacers), t3 = t2.clone().addScaledVector(up, b.stemH);
   cyl(T.clone().addScaledVector(up, -4), t1, b.htDia / 2 + 1.5, b.htDia / 2 - 2, M.alu2, ck);
   cyl(t1, t2, 17.5, 17.5, M.dark, ck);
-  cyl(t2, t3, 19.5, 19.5, M.alu, ck);   // 스템 클램프
+  if (PARTS.ready) { const thS = Math.atan2(E.y - Q.y, E.x - Q.x), hr2 = Math.atan2(up.y, up.x) - Math.PI / 2; part('stemclamp', M.alu, ck, Q, hr2, 1, v => { const k = smooth(14, 30, v.x), a = (thS - hr2) * k, x = v.x, y = v.y; v.x = x * Math.cos(a) - y * Math.sin(a); v.y = x * Math.sin(a) + y * Math.cos(a); }); part('stemface', M.alu, ck, E, thS); }
+  else cyl(t2, t3, 19.5, 19.5, M.alu, ck);   // 스템 클램프
   cyl(t3, t3.clone().addScaledVector(up, 4), 17, 15, M.alu2, ck);
   // 스템
-  cyl(Q, E, 15, 13, M.alu, ck);
-  zcyl(E, 19, 46, M.alu, ck);
+  { const ds = E.clone().sub(Q).normalize(); if (PARTS.ready) cyl(Q.clone().addScaledVector(ds, 26), E.clone().addScaledVector(ds, -26), 15.6, 15.6, M.alu, ck, 40); else { cyl(Q, E, 15, 13, M.alu, ck); zcyl(E, 19, 46, M.alu, ck); } }
   // 핸들바
   const W = b.barWidth / 2, tube = 11.9;
   const tapeOn = b.barType === 'drop';
@@ -1282,10 +1465,17 @@ function buildCockpit() {
       sweep(pts.slice(0, 2), tube + 0.6, M.alu, ck, 6, 16);
       sweep(pts.slice(1), tube + 1.6, M.tape, ck, 64, 16, 'centripetal');
       // 후드 · 레버
+      if (PARTS.ready) {
+        const hg = new THREE.Group(); hg.position.set(E.x + R0 - 6, E.y + 1, s * (W - 1)); hg.scale.z = s; hg.rotation.y = -s * flare * 0.004; ck.add(hg);
+        mesh(partGeo('hood'), M.hood, hg); mesh(partGeo('lever'), st.comp === 'silver' ? M.alu : M.ano, hg);
+        zcyl(V(63, 10, 0), 3.2, 31, M.steel, hg, 12);
+        cyl(V(pts[7].x + 1, pts[7].y - 0.3, pts[7].z), V(pts[7].x - 5, pts[7].y + 1.5, pts[7].z), tube + 2.4, tube + 1, M.black, ck, 24);
+      } else {
       const hood = mesh(new THREE.CapsuleGeometry(14, 52, 6, 16), M.black, ck);
       hood.position.set(E.x + R0 + 20, E.y + 18, s * (W + 2)); hood.rotation.z = -1.2;
       const lv = [V(E.x + R0 + 42, E.y + 8, s * (W + 3)), V(E.x + R0 + 44, E.y - Dp * 0.45, s * (W + flare * 0.4)), V(E.x + R0 + 30, E.y - Dp * 0.85, s * (W + flare * 0.7))];
       sweep(lv, t => 6 - 2 * t, M.alu2, ck, 24, 10);
+      }
       SPEC['hand' + s] = V(E.x + R0 + 16, E.y + 26, s * (W + 2));
     });
   } else {
@@ -1966,7 +2156,7 @@ function fillModels() {
   MODELS.forEach((m, i) => { (groups[m.category] = groups[m.category] || []).push([m, i]); });
   sel.innerHTML = Object.entries(groups).map(([c, arr]) => `<optgroup label="${CAT_KO[c] || c}">${arr.map(([m, i]) => `<option value="${i}">${mName(m)}</option>`).join('')}</optgroup>`).join('');
   sel.value = st.model;
-  sel.onchange = () => { st.model = +sel.value; st.size = -1; st.bar = null; st.fender = null; st.crankStyle = null; st.brake = null; recommend(); st.size = SPEC.rec; rebuild(); };
+  sel.onchange = () => { st.model = +sel.value; st.size = -1; st.bar = null; st.fender = null; st.crankStyle = null; st.brake = null; applyLook(); recommend(); st.size = SPEC.rec; rebuild(); ALLPAINT.forEach(f => f()); };
 }
 function fillSizes() {
   const m = MODELS[st.model];
@@ -2002,10 +2192,11 @@ function fillInfo() {
   $('#foot').innerHTML = `수치 출처: ${DATA.sourceNote || BRAND.name + ' 공식 지오메트리'}${m.source ? ` · <a href="${m.source}" target="_blank" rel="noopener">공식 페이지</a>` : ''}${cur && (b.forkType === 'susp' || /^(fullsus|dh)$/.test(b.style)) ? '<br>서스펜션 포크와 리어 서스펜션은 3D에서 리지드 형태로 표시됩니다.' : ''}<br>부품 구성(크랭크, 스템, 핸들바, 타이어)은 그림을 위한 예시입니다.`;
 }
 function fillColors() {
-  $('#swatch').innerHTML = COLORS.map(([c, n]) => `<button data-c="${c}" title="${n}" style="background:${c}" class="${c === st.color ? 'on' : ''}"></button>`).join('') + `<label title="직접 고르기">+<input type="color" id="cPick" value="${st.color}"></label>`;
+  const CL = [...lookColors().map(c => [c[1], c[0] + ' (공식 컬러)']), ...COLORS];
+  $('#swatch').innerHTML = CL.map(([c, n]) => `<button data-c="${c}" title="${n}" style="background:${c}" class="${c === st.color ? 'on' : ''}"></button>`).join('') + `<label title="직접 고르기">+<input type="color" id="cPick" value="${st.color}"></label>`;
   $('#swatch').querySelectorAll('button').forEach(bt => bt.onclick = () => { st.color = bt.dataset.c; refreshMats(); });
   $('#cPick').oninput = e => { st.color = e.target.value; refreshMats(); };
-  const n = COLORS.find(c => c[0] === st.color); $('#cname').textContent = n ? n[1] : st.color;
+  const n = CL.find(c => c[0] === st.color); $('#cname').textContent = n ? n[1] : st.color;
 }
 const ALLPAINT = [];
 function segUI(id, keyName, onSet) {
@@ -2169,8 +2360,8 @@ function loop() {
   requestAnimationFrame(loop);
 }
 loop();
-loadRig(); loadShoe(); loadHelmet();
-window.__bike = { RIG, st, PT, gtao, composer, camera, controls, world, scene, renderer, key, get g() { return g; }, get b() { return b; }, SPEC, frameCamera, rebuild };
+loadParts(); loadRig(); loadShoe(); loadHelmet();
+window.__bike = { RIG, PARTS, parts: () => parts, st, PT, gtao, composer, camera, controls, world, scene, renderer, key, get g() { return g; }, get b() { return b; }, SPEC, frameCamera, rebuild };
 
 </script>
 </body>
