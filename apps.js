@@ -82,7 +82,7 @@ window.MYRUBI_APPS = [
   { id: 's-partner-crew', folder: 'strategy', title: '파트너크루', icon: 'note', tint: 'paper', kind: 'frame', url: '/strategy/partner-crew/', note: '루비서플라이 파트너크루 47곳: 지역별 집계, 크루 리스트(할인코드·크루장·채널), 12월 만료' },
   { id: 's-mks', folder: 'strategy', title: 'MKS', icon: 'note', tint: 'paper', kind: 'frame', url: '/strategy/mks/', note: 'MKS 2027 플랜: 질문들' },
   { id: 's-atb-market', folder: 'strategy', title: 'ATB 시장', icon: 'note', tint: 'paper', kind: 'frame', url: '/strategy/atb-market/', note: '국내 ATB 시장: 매장, 프레임 가격대, 루비의 자리' },
-  { id: 's-youtube', folder: 'strategy', title: 'YOUTUBE', icon: 'note', tint: 'paper', kind: 'frame', url: '/strategy/youtube/', note: 'YOUTUBE 세팅: 하루 1회 이상 업로드, 카테고리 4개, 채널 정비, 일정' },
+  { id: 's-youtube', folder: 'strategy', title: 'YOUTUBE', icon: 'note', tint: 'paper', kind: 'frame', url: '/strategy/youtube/', note: 'YOUTUBE 세팅: 콘텐츠 구성 (카테고리 4개)' },
 
   // BRAND (group 이 같은 앱끼리 폴더 안에서 한 구역으로 묶임)
   // 루비가 운영하는 한국 사이트. 순서는 브랜드전략과 같은 2026 매출순 (자전거·부품 각각). 사이트를 새로 만들면 여기에 한 줄 추가
