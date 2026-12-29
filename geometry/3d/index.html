@@ -528,7 +528,7 @@ function makeMats() {
     clearcoat: fin === 'matte' ? 0 : 1, clearcoatRoughness: fin === 'metal' ? 0.12 : 0.06,
   });
   if (fin === 'metal') { M.frame.normalMap = flakeTex(); M.frame.normalScale.set(0.16, 0.16); }
-  if (SPEC.paint[4] === 'marble') { M.frame.map = marbleTex(); M.frame.color.set('#ffffff').lerp(fc, 0); }
+  if (SPEC.paint[4]) { M.frame.map = SPEC.paint[4] === 'marble' ? marbleTex() : patTex(SPEC.paint[4]); M.frame.color.set('#ffffff'); }
   const silver = st.comp === 'silver';
   M.alu = new THREE.MeshPhysicalMaterial({ color: silver ? '#c9c9c7' : '#202020', metalness: 1, roughness: silver ? 0.3 : 0.44, anisotropy: 0.55 });
   M.alu2 = new THREE.MeshStandardMaterial({ color: silver ? '#b9b9b6' : '#2a2a2a', metalness: 1, roughness: silver ? 0.36 : 0.5 });
@@ -589,7 +589,25 @@ function normalTex(id, w, h, draw, repeat, strength = 2) {
 const noise = (g, w, h, n, r0, r1) => { g.fillStyle = '#808080'; g.fillRect(0, 0, w, h); for (let i = 0; i < n; i++) { const v = Math.random() * 255 | 0; g.fillStyle = `rgb(${v},${v},${v})`; const r = r0 + Math.random() * (r1 - r0); g.beginPath(); g.arc(Math.random() * w, Math.random() * h, r, 0, 7); g.fill(); } };
 // 림 옆면 비늘 무늬 (겹쳐진 반원 돌기)
 function scaleTex() { return normalTex('scales', 128, 128, (g, w, h) => { g.fillStyle = '#000'; g.fillRect(0, 0, w, h); for (let row = -1; row < 6; row++) for (let col = -1; col < 5; col++) { const x = col * 32 + (row % 2 ? 16 : 0), y = row * 26, gr = g.createRadialGradient(x, y - 8, 2, x, y, 24); gr.addColorStop(0, '#fff'); gr.addColorStop(0.85, '#999'); gr.addColorStop(1, '#000'); g.fillStyle = gr; g.beginPath(); g.arc(x, y, 24, 0, 7); g.fill(); } }, [90, 3], 1.6); }
-function marbleTex() { const t = canvasTex('marble' + st.color, 512, 512, (g, w, h) => { g.fillStyle = st.color; g.fillRect(0, 0, w, h); for (let i = 0; i < 5200; i++) { const x = Math.random() * w, y = Math.random() * h, r = 1 + Math.random() * 3.4; g.fillStyle = `rgba(16,44,66,${0.35 + Math.random() * 0.5})`; for (const dx of [-w, 0, w]) for (const dy of [-h, 0, h]) { if (x + dx < -5 || x + dx > w + 5 || y + dy < -5 || y + dy > h + 5) continue; g.beginPath(); for (let k = 0; k < 7; k++) { const a = k / 7 * 6.28, q = r * (0.5 + Math.random() * 0.9); g.lineTo(x + dx + q * Math.cos(a), y + dy + q * Math.sin(a)); } g.fill(); } } }); t.colorSpace = THREE.SRGBColorSpace; return t; }
+// 도장 무늬: speckle 물감 튄 점 (opt.dots 색들), crackle 갈라진 금 (opt.dots[0])
+function patTex(kind) {
+  const o = SPEC.paint[6] || {}, dots = o.dots || ['#ffffff'], base = o.fade ? '#ffffff' : st.color; let sd = 7; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+  const t = canvasTex(kind + base + dots.join(''), 512, 512, (g, w, h) => {
+    g.fillStyle = base; g.fillRect(0, 0, w, h); const wrap = f => { for (const dx of [-w, 0, w]) for (const dy of [-h, 0, h]) { g.save(); g.translate(dx, dy); f(); g.restore(); } };
+    if (kind === 'speckle') for (let i = 0; i < 420; i++) { const x = rnd() * w, y = rnd() * h, q = 1 + Math.pow(rnd(), 4) * 7; g.fillStyle = dots[i % dots.length]; wrap(() => { g.beginPath(); g.arc(x, y, q, 0, 7); g.fill(); }); }
+    if (kind === 'crackle') for (let i = 0; i < 46; i++) { let x = rnd() * w, y = rnd() * h, a = rnd() * 6.28; const P = [[x, y]]; for (let k = 0; k < 9; k++) { a += (rnd() - 0.5) * 1.7; x += Math.cos(a) * 20; y += Math.sin(a) * 20; P.push([x, y]); } g.strokeStyle = dots[0]; const lw = 1.5 + rnd() * 3; wrap(() => { g.lineWidth = lw; g.lineJoin = 'miter'; g.beginPath(); P.forEach(([u, v], j) => g[j ? 'lineTo' : 'moveTo'](u, v)); g.stroke(); }); }
+  }); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+// 두 색이 번지는 도장: 자전거 앞뒤 위치(프레임)나 크라운에서의 거리(포크)에 따라 꼭짓점 색을 칠함. 치수가 바뀌어도 같은 비율로 번짐
+function paintFade() {
+  const o = SPEC.paint && SPEC.paint[6]; if (!o || !(o.fade || o.forkFade)) return;
+  const run = (grp, c0, c1, f) => { if (!grp) return; const a = new THREE.Color(c0), z = new THREE.Color(c1), q = new THREE.Color(), v = new THREE.Vector3(), mt = M.frame.clone(); mt.vertexColors = true; mt.color.set('#ffffff'); grp.updateWorldMatrix(true, true); const iv = world.matrixWorld.clone().invert();
+    grp.traverse(m => { if (!m.isMesh || m.isInstancedMesh || m.material !== M.frame) return; const geo = m.geometry.clone(), pa = geo.attributes.position, col = new Float32Array(pa.count * 3), mm = iv.clone().multiply(m.matrixWorld); for (let i = 0; i < pa.count; i++) { v.fromBufferAttribute(pa, i).applyMatrix4(mm); q.copy(a).lerp(z, f(v)); col[i * 3] = q.r; col[i * 3 + 1] = q.g; col[i * 3 + 2] = q.b; } geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); m.geometry = geo; m.material = mt; }); };
+  const X = P3(g.T).x, C = P3(g.C), u = P3(g.u);
+  if (o.fade) { run(parts.frame, o.fade[0], o.fade[1], v => smooth(o.fade[2], o.fade[3], v.x / X)); run(parts.fork, o.fade[1], o.fade[1], () => 0); }
+  if (o.forkFade) run(parts.fork, o.forkFade[0], o.forkFade[1], v => smooth(0.12, 0.62, v.clone().sub(C).dot(u) / b.forkLen));
+}
+function marbleTex() { const mc = ((SPEC.paint[6] || {}).dots || ['16,44,66'])[0], t = canvasTex('marble' + st.color + mc, 512, 512, (g, w, h) => { g.fillStyle = st.color; g.fillRect(0, 0, w, h); for (let i = 0; i < 5200; i++) { const x = Math.random() * w, y = Math.random() * h, r = 1 + Math.random() * 3.4; g.fillStyle = `rgba(${mc},${0.35 + Math.random() * 0.5})`; for (const dx of [-w, 0, w]) for (const dy of [-h, 0, h]) { if (x + dx < -5 || x + dx > w + 5 || y + dy < -5 || y + dy > h + 5) continue; g.beginPath(); for (let k = 0; k < 7; k++) { const a = k / 7 * 6.28, q = r * (0.5 + Math.random() * 0.9); g.lineTo(x + dx + q * Math.cos(a), y + dy + q * Math.sin(a)); } g.fill(); } } }); t.colorSpace = THREE.SRGBColorSpace; return t; }
 function flakeTex() { return normalTex('flake', 256, 256, (g, w, h) => noise(g, w, h, 9000, 0.6, 1.4), [5, 22], 1.6); }   // 메탈릭 도장 입자
 function grainTex() { return normalTex('grain', 256, 256, (g, w, h) => noise(g, w, h, 2600, 1.5, 4), [9, 6], 1.2); }   // 가죽 결
 // 타이어: 토러스 UV (u = 바퀴 둘레, v = 단면 둘레, v=0 바깥 트레드, 0.25·0.75 옆면)
@@ -634,14 +652,14 @@ function zcyl(p, r, len, mat, parent, seg = 32) {   // z 방향 원통
 // 곡선을 따라 굵기가 변하는 관
 function sweep(points, rFn, mat, parent, segs = 48, radial = 16, curveType = 'catmullrom', closed = false) {
   const curve = new THREE.CatmullRomCurve3(points, closed, curveType, 0.5);
-  const fr = curve.computeFrenetFrames(segs, closed);
+  const fr = curve.computeFrenetFrames(segs, closed), kl = mat === M.frame ? curve.getLength() / 90 : 1, kr = r => mat === M.frame ? Math.max(1, Math.round(r * 6.283 / 90)) : 1;   // 도장 무늬는 실제 크기로
   const pos = [], nor = [], uv = [], idx = [];
   for (let i = 0; i <= segs; i++) {
     const t = i / segs, p = curve.getPointAt(t), N = fr.normals[i], B = fr.binormals[i], r = typeof rFn === 'number' ? rFn : rFn(t);
     for (let j = 0; j <= radial; j++) {
       const v = j / radial * Math.PI * 2, cx = -Math.cos(v), cy = Math.sin(v);
       const nx = cx * N.x + cy * B.x, ny = cx * N.y + cy * B.y, nz = cx * N.z + cy * B.z;
-      pos.push(p.x + r * nx, p.y + r * ny, p.z + r * nz); nor.push(nx, ny, nz); uv.push(j / radial, t);
+      pos.push(p.x + r * nx, p.y + r * ny, p.z + r * nz); nor.push(nx, ny, nz); uv.push(j / radial * kr(r), t * kl);
     }
   }
   for (let i = 0; i < segs; i++) for (let j = 0; j < radial; j++) {
@@ -764,7 +782,7 @@ function buildBike() {
   makeMats();
   parts = {}; SPEC.hangF = null;
   RD.on = false; SPEC.guides = null; const LK = PARTS.ready && SPEC.look;
-  if (SPEC.space) { buildSpaceFrame(); buildSpaceFork(); } else if (LK) { buildFrameReal(LK); buildForkReal(LK); if (SPEC.disc) flatCalipers(); } else { buildFrame(); buildFork(); }
+  if (SPEC.space) { buildSpaceFrame(); buildSpaceFork(); } else if (LK) { buildFrameReal(LK); buildForkReal(LK); paintFade(); if (SPEC.disc) flatCalipers(); } else { buildFrame(); buildFork(); }
   buildWheels(); buildDrive(); buildCockpit(); buildSaddle(); buildCables();
   if (st.fender) buildFenderRack();
   if (st.decal && !LK) buildDecal();
@@ -808,6 +826,7 @@ function tune(b, m) {
   SPEC.chainZ = cat === 'hardtail' ? 52 : 47;
   SPEC.pedalZ = SPEC.chainZ + 14 + 54;
   if (st.brake == null && carbon) st.brake = 'hyd';
+  if (st.brake == null && SPEC.look && SPEC.look.brake) st.brake = SPEC.look.brake;
   if (st.brake == null) { const disc = cat !== 'road' || /EPO|Lightning/.test(m.model) ? DISC_STYLE.test(b.style) || cat === 'touring' : false; st.brake = !disc ? 'rim' : cat === 'hardtail' ? 'hyd' : 'mech'; }
   SPEC.disc = st.brake !== 'rim';
 }
@@ -947,7 +966,7 @@ function tubeDecal(a, c, r, t0, h, txt, col, line, parent, hand) {
   cv.width = W; cv.height = Math.ceil(Math.min(wpx, Lf * 0.9 * k)); const L = cv.height / k;
   [[W * 0.5, -1], [0, 1], [W, 1]].forEach(([cx, s]) => {
     x.save(); x.translate(cx, cv.height / 2); x.rotate(s * Math.PI / 2);
-    if (hand) { x.font = `600 ${h * k}px "Segoe Print","Bradley Hand","Comic Sans MS",cursive`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = col; x.fillText(txt, 0, 0, cv.height * 0.98); } else blockText(x, txt, u, col, line);
+    if (hand) { x.font = typeof hand === 'string' ? hand.replace('$', h * k) : `600 ${h * k}px "Segoe Print","Bradley Hand","Comic Sans MS",cursive`; x.textAlign = 'center'; x.textBaseline = 'middle'; if (line) { x.strokeStyle = line; x.lineWidth = h * k * 0.14; x.lineJoin = 'round'; x.strokeText(txt, 0, 0, cv.height * 0.96); } x.fillStyle = col; x.fillText(txt, 0, 0, cv.height * 0.96); } else blockText(x, txt, u, col, line);
     x.restore();
   });
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 16;
@@ -975,7 +994,13 @@ function buildFrameReal(K) {
   const rST = b.stDia / 2, rTT = b.ttDia / 2, rDT = b.dtDia / 2, rHT = b.htDia / 2, rBB = 20.5, rCS = b.csDia / 2, rSS = b.ssDia / 2;
   lathe([[17.4, -34], [rBB - 0.8, -34], [rBB, -33.2], [rBB, 33.2], [rBB - 0.8, 34], [17.4, 34], [17.4, -34]], mt, fr, 64);
   tube(O3, P3(g.stTop), rST, fr); tube(Jst, Jtt, rTT, fr); tube(O3, Jdt, rDT, fr);
-  const htTop = P3(g.T), htBot = P3(g.B); tube(htBot, htTop, rHT, fr);
+  const htTop = P3(g.T), htBot = P3(g.B), po = SPEC.paint[6] || {}, rLo = (K.taper || b.htDia) / 2; let hm = mt; if (po.head) { hm = mt.clone(); hm.map = null; hm.color.set(po.head); }
+  tubeLoft([htBot, htTop], t => { const q = rHT + (rLo - rHT) * (1 - smooth(0, 0.55, t)); return { w: q, h: q }; }, hm, fr, 24, 48);
+  if (K.lugs) {   // 러그: 튜브 끝을 감싸는 소매. 위아래로 뾰족하게 빠짐
+    const slv = (p, d, rr, L) => tubeLoft([p, p.clone().addScaledVector(d, L)], t => ({ w: rr + 1.5 - 3.4 * smooth(0.5, 0.95, t), h: rr + 1.5 - 1.9 * smooth(0.86, 1, t) }), mt, fr, 24, 40), hl = htTop.distanceTo(htBot);
+    slv(Jtt, dTT.clone().negate(), rTT, rHT + 34); slv(Jdt, dDT.clone().negate(), rDT, rHT + 44); slv(Jst, dTT, rTT, rST + 32); slv(P3(g.stTop).addScaledVector(sAx, -2), sAx.clone().negate(), rST, g.stCC ? P3(g.stTop).distanceTo(Jst) + 38 : 60); slv(O3, dDT, rDT, rBB + 34); slv(O3, sAx, rST, rBB + 34);
+    [[htTop, uAx, Math.min(26, hl * 0.24)], [htBot, uAx.clone().negate(), Math.min(26, hl * 0.24)]].forEach(([p, d, L]) => tubeLoft([p, p.clone().addScaledVector(d, L)], t => { const q = rHT + 1.5 - 1.7 * smooth(0.9, 1, t); return { w: q, h: q }; }, mt, fr, 12, 48));
+  }
   // TIG 용접 비드 (도장 아래라 낮고 고름)
   const wd = 1.7;
   weld(Jtt.clone().addScaledVector(dTT, -70), dTT, rTT, P3(g.T), uAx, rHT, fr, wd); weld(Jdt.clone().addScaledVector(dDT, -70), dDT, rDT, P3(g.T), uAx, rHT, fr, wd);
@@ -1010,6 +1035,7 @@ function buildFrameReal(K) {
   { const q = ST.clone().lerp(R, 0.3), cv = parts.stay[1], pt = [...Array(40)].map((_, i) => cv.getPointAt(i / 39)).reduce((m, p) => Math.abs(p.distanceTo(V(q.x, q.y, p.z))) < Math.abs(m.distanceTo(V(q.x, q.y, m.z))) ? p : m), up = P3(g.s).multiplyScalar(9).add(V(-3, 0, 0));
     sweep([pt.clone().setZ(-pt.z), pt.clone().setZ(-pt.z * 0.5).add(up), pt.clone().setZ(pt.z * 0.5).add(up), pt], 5.2, mt, fr, 32, 14, 'centripetal'); boss(pt.clone().setZ(0).add(up).addScaledVector(sAx, -4), sAx.clone().negate(), fr); }
   cyl(along(0.17, -32), along(0.17, 32), 6, 6, mt, fr, 20);                                                     // 체인스테이 브리지
+  if (K.rocker) [-1, 1].forEach(s => { const m = mesh(plateGeo(50, 30, 5, 13), M.ano, fr); m.position.copy(loc(8, 6, s * (dz + 4))); m.rotation.z = rot + 0.55; [[-14, 0], [14, 0]].forEach(([x]) => { const q = m.position.clone().add(V(x * Math.cos(rot + 0.55), x * Math.sin(rot + 0.55), s * 2)); cyl(q, q.clone().add(V(0, 0, s * 3)), 5, 4.6, M.steel, fr, 20); }); });
   part('hanger', M.ano, fr, V(R.x, R.y, dz + 6.2), rot);
   { const h = loc(-9, -28, dz + 10); RD.p = h; RD.on = true; }
   zcyl(V(R.x, R.y, 0), 6.1, 2 * dz + 10, M.ano, fr, 24); cyl(V(R.x, R.y, -dz - 5), V(R.x, R.y, -dz - 9), 10, 9, M.ano, fr, 32);
@@ -1024,7 +1050,7 @@ function buildFrameReal(K) {
   if (st.bottle) buildBottles(fr, rDT, rST);
   // 글자
   if (st.decal) { const [, , c1, c2] = SPEC.paint || [0, 0, '#f4f1ea', '#1c1c1c'];
-    if (K.dt) tubeDecal(O3, Jdt, rDT, 0.57, rDT * 1.12, K.dt, c1, c2, fr); if (K.tt) tubeDecal(Jst, Jtt, rTT, 0.2, rTT * 1.02, K.tt, c1, c2, fr);
+    const fz = K.font ? 1.35 : 1; if (K.dt) tubeDecal(O3, Jdt, rDT, 0.57, rDT * 1.12 * fz, K.dt, c1, c2, fr, K.font); if (K.tt) tubeDecal(Jst, Jtt, rTT, 0.2, rTT * 1.02 * (K.ttFont ? 1.35 : 1), K.tt, (SPEC.paint[6] || {}).tt || c1, c2, fr, K.ttFont);
     if (K.cs) { const a = parts.csL.getPointAt(0.42), c = parts.csL.getPointAt(0.78); tubeDecal(c, a, rCS * 1.0, 0.5, 9.5, K.cs, '#17171c', null, fr, true); } }
 }
 // 곡선에서 점 c 로부터 거리가 d 인 자리
@@ -1032,7 +1058,7 @@ function cvAt(cv, c, d) { let best = null, bd = 1e9; for (let i = 0; i <= 160; i
 function buildForkReal(K) {
   const fk = new THREE.Group(); addTo(fk); parts.fork = fk; parts.blade = {};
   const C = P3(g.C), F = P3(g.F), u = P3(g.u), n = P3(g.n), mt = M.frame, rB = 13, bz = Math.max(36, b.frontTire / 2 + 5 + rB), fz = SPEC.frontZ + 6.5, L = b.forkLen, rk = b.rake, ur = Math.atan2(-u.y, -u.x) - Math.PI / 2;
-  lathe0(C, P3(g.B), fk);
+  lathe0(C, P3(g.B), fk, K.taper); const FT = K.crown || 'cast'; if (FT !== 'cast') return forkKinds(K, FT, fk, { C, F, u, n, rB, fz, L, rk });
   cyl(C.clone().addScaledVector(u, -2.5), C, 19.5, 18.6, mt, fk, 40);
   part('crown', mt, fk, C, ur, 1, v => { const a = Math.abs(v.z), k = smooth(12, 30, a); v.z += Math.sign(v.z) * (bz - 46) * k; });
   const at = (d, z, k) => C.clone().addScaledVector(u, d).addScaledVector(n, k).setZ(z), bend = K.bend == null ? 0.6 : K.bend;
@@ -1047,8 +1073,37 @@ function buildForkReal(K) {
   });
   zcyl(V(F.x, F.y, 0), 6.1, 2 * fz + 12, M.ano, fk, 24); cyl(V(F.x, F.y, -fz - 6), V(F.x, F.y, -fz - 10), 10, 9, M.ano, fk, 32); cyl(V(F.x, F.y, fz + 6), V(F.x, F.y, fz + 7.5), 8, 7, M.ano, fk, 32);
 }
+// 주조 크라운이 아닌 포크: uni 휘어 내려오는 유니크라운 | seg 어깨가 각진 관 크라운 | lug 가는 러그 크라운 | carbon 카본 일체형 | susp 서스펜션
+function forkKinds(K, FT, fk, { C, F, u, n, rB, fz, L, rk }) {
+  const mt = M.frame, o = SPEC.paint[6] || {}, cb = FT === 'carbon', su = FT === 'susp', rLo = (K.taper || b.htDia) / 2, bz = su ? Math.max(62, b.frontTire / 2 + 27) : Math.max(36, b.frontTire / 2 + (cb ? 6 : 5) + (cb ? 11 : rB)), bend = K.bend == null ? 1 : K.bend;
+  const at = (d, z, k = 0) => C.clone().addScaledVector(u, d).addScaledVector(n, k).setZ(z), off = t => bend >= 1 ? rk * Math.max(0, t) : (t < bend ? 0 : rk * Math.pow((t - bend) / (1 - bend), 1.75));
+  let fm = mt; if (o.fork) fm = new THREE.MeshPhysicalMaterial({ color: o.fork, roughness: 0.5, clearcoat: 0.25, clearcoatRoughness: 0.4 });
+  const axle = r => { zcyl(V(F.x, F.y, 0), 6.1, 2 * fz + 12, M.ano, fk, 24); [-1, 1].forEach(s => cyl(V(F.x, F.y, s * (fz + 6)), V(F.x, F.y, s * (fz + 9)), r, r - 1.5, M.ano, fk, 32)); };
+  if (su) {
+    const blk = M.ano, slv = new THREE.MeshStandardMaterial({ color: '#c8c8ca', metalness: 1, roughness: 0.16 }), crm = new THREE.MeshStandardMaterial({ color: '#b9babd', metalness: 0.9, roughness: 0.38 }), low = new THREE.MeshPhysicalMaterial({ color: '#101012', roughness: 0.32, clearcoat: 0.8, clearcoatRoughness: 0.15 });
+    tubeLoft([at(-1, 0), at(16, 0)], t => ({ w: rLo + 1 - 2 * t, h: rLo + 1 - 2 * t }), crm, fk, 6, 40);
+    [-1, 1].forEach(s => {
+      tubeLoft([at(9, 0, 2), at(12, s * bz * 0.6, rk * 0.5), at(22, s * bz, rk * 0.72)], t => ({ w: 17 + 2 * t, h: 15 + 4 * t, e: 3 }), crm, fk, 24, 32); cyl(at(8, s * bz, rk * 0.72), at(46, s * bz, rk * 0.72), 20.5, 20.5, crm, fk, 40); cyl(at(5, s * bz, rk * 0.72), at(9, s * bz, rk * 0.72), 15, 17, blk, fk, 32);
+      cyl(at(40, s * bz, rk * 0.72), at(L * 0.52, s * bz, rk * 0.72), 17, 17, slv, fk, 40); cyl(at(L * 0.43, s * bz, rk * 0.72), at(L * 0.43 + 9, s * bz, rk * 0.72), 20.5, 21.5, blk, fk, 40);
+      const bl = tubeLoft([at(L * 0.445, s * bz, rk * 0.72), at(L * 0.7, s * bz, rk * 0.72), at(L * 0.9, s * (bz + fz) / 2, rk * 0.8), F.clone().setZ(s * fz).addScaledVector(u, 8)], t => ({ w: 21.5 - 8 * smooth(0.5, 1, t), h: 21.5 - 4 * smooth(0.6, 1, t) }), low, fk, 60, 36);
+      parts.blade[s] = tubeLoft([at(30, s * bz), at(L * 0.5, s * bz, rk * 0.6), F.clone().setZ(s * fz)], () => ({ w: 3, h: 3 }), low, fk, 40, 8).userData.curve;
+    });
+    const a0 = L * 0.47, ap = [-1, -0.8, 0, 0.8, 1].map((q, i) => at(a0 - [0, 34, 62, 34, 0][i], q * bz, rk * 0.72 + 16)); tubeLoft(ap, () => ({ w: 12, h: 7, e: 3 }), low, fk, 48, 24); axle(9.5); return;
+  }
+  if (FT === 'seg') { cyl(at(-2, 0), at(16, 0), 19, 17, fm, fk, 40); [-1, 1].forEach(s => tubeLoft([at(9, 0), at(25, s * (bz + rB + 5))], () => ({ w: 14.5, h: 14.5 }), fm, fk, 1, 40)); }
+  if (FT === 'lug') { cyl(at(-2, 0), at(20, 0), b.htDia / 2 + 1, 15, fm, fk, 40); [-1, 1].forEach(s => { tubeLoft([at(9, 0), at(11, s * bz * 0.55), at(24, s * bz)], t => ({ w: 10.5 + t, h: 12.5, e: 2.6 }), fm, fk, 24, 32); tubeLoft([at(12, s * bz), at(52, s * bz)], t => ({ w: rB + 1.5 - 1.8 * smooth(0.82, 1, t), h: rB + 1.5 - 3.6 * smooth(0.45, 1, t) }), fm, fk, 24, 36); }); }
+  if (FT === 'uni' || cb) cyl(at(-2, 0), at(cb ? 20 : 14, 0), rLo + (cb ? 0.5 : 0), cb ? 17 : 16, fm, fk, 40);
+  [-1, 1].forEach(s => {
+    const zt = t => s * (bz + (fz - bz) * smooth(0.12, 0.95, t)), arch = FT === 'uni' ? [at(15, 0), at(17, s * bz * 0.42), at(30, s * bz * 0.83)] : cb ? [at(16, 0), at(19, s * bz * 0.46), at(34, s * bz * 0.86, rk * 0.03)] : [];
+    const ts = (arch.length ? [0.17] : [FT === 'seg' ? 0.05 : 0.04]).concat([0.28, 0.42, 0.56, 0.66, 0.75, 0.83, 0.9]), dT = at(L * 0.9, 0, off(0.9)).sub(F).setZ(0).normalize(), pe = cb ? F.clone().addScaledVector(u, 6).setZ(s * fz) : F.clone().addScaledVector(dT, 30).setZ(s * fz);
+    const bl = tubeLoft([...arch, ...ts.map(t => at(L * t, zt(t), off(t))), pe], t => { if (cb) { const w = 13 - 4.5 * smooth(0.25, 1, t), h = 15 + 9 * smooth(0, 0.2, t) - 13 * smooth(0.28, 0.95, t); return { w, h, e: 2.3 }; } const k = 1 - 0.34 * smooth(0.4, 1, t); return { w: (rB + (FT === 'uni' ? 1.5 : 0)) * k, h: (rB + (FT === 'uni' ? 1.5 : 0)) * k }; }, fm, fk, 100, 36);
+    parts.blade[s] = bl.userData.curve; if (cb) cyl(V(F.x, F.y, s * (fz - 7)), V(F.x, F.y, s * (fz + 6)), 12, 12, fm, fk, 36); else part('tip', fm, fk, V(F.x, F.y, s * fz), Math.atan2(dT.y, dT.x) - 118 * D, s);
+    if (K.anything !== false) [0.42, 0.53, 0.64].forEach(t => { const q = bl.userData.curve.getPointAt(t); boss(q.clone().setZ(q.z + s * rB * 0.78), V(0, 0, s), fk); });
+  });
+  axle(9);
+}
 // 헤드셋 아래컵: a(크라운) → c(헤드튜브 밑)
-function lathe0(a, c, parent) { const d = new THREE.Vector3().subVectors(c, a), L = d.length(), r = b.htDia / 2, m = mesh(new THREE.LatheGeometry([[r - 4, 0], [r + 0.8, 0.8], [r + 2.8, L * 0.4], [r + 2.8, L * 0.75], [r + 0.6, L], [r - 4, L]].map(([x, y]) => new THREE.Vector2(x, y)), 56), M.ano, parent); m.position.copy(a); m.quaternion.setFromUnitVectors(UPY, d.normalize()); return m; }
+function lathe0(a, c, parent, low) { const d = new THREE.Vector3().subVectors(c, a), L = d.length(), r = (low || b.htDia) / 2, m = mesh(new THREE.LatheGeometry([[r - 4, 0], [r + 0.8, 0.8], [r + 2.8, L * 0.4], [r + 2.8, L * 0.75], [r + 0.6, L], [r - 4, L]].map(([x, y]) => new THREE.Vector2(x, y)), 56), M.ano, parent); m.position.copy(a); m.quaternion.setFromUnitVectors(UPY, d.normalize()); return m; }
 // 플랫 마운트 캘리퍼 두 개
 function flatCalipers() {
   const mat = st.comp === 'silver' ? M.alu : M.ano, R = P3(g.R), F = P3(g.F), a = Math.atan2(-R.y, -R.x), q = cvAt(parts.csL, R, 53);
@@ -1512,7 +1567,7 @@ function buildCables() {
     cyl(end.clone().addScaledVector(dDT, 4), end.clone().addScaledVector(dDT, -9), 3.6, 3.6, M.alu2, cb, 10);   // 케이블 스톱
   });
   // 앞 브레이크 호스: 핸들바 → 왼쪽 포크 블레이드 뒤쪽을 따라 캘리퍼까지
-  if (!SPEC.disc && SPEC.hangF) sweep([start(-1).add(V(0, -6, 6)), fwd(-1).add(V(10, -10, -20)), SPEC.hangF.clone().add(V(22, 60, -8)), SPEC.hangF], 2.4, M.black, cb, 48, 8, 'centripetal');
+  if (!SPEC.disc && SPEC.hangF) sweep([start(-1).add(V(0, -4, 6)), start(-1).add(V(46, -8, 16)), SPEC.hangF.clone().add(V(34, 34, -16)), SPEC.hangF.clone().addScaledVector(P3(g.u), -20), SPEC.hangF], 2.4, M.black, cb, 48, 8, 'centripetal');
   if (SPEC.disc && parts.blade && !SPEC.carbon) {
     const cv = parts.blade[-1], bp = t => cv.getPointAt(t).add(V(-b.bladeDia / 2 - 1, 0, -3));
     sweep([start(-1).add(V(0, -6, 6)), fwd(-1).add(V(22, -34, -10)), bp(0.2), bp(0.45), bp(0.7), bp(0.86).add(V(-14, 0, 0))], 2.4, M.black, cb, 56, 8, 'centripetal');
