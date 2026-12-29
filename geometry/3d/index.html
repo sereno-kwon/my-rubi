@@ -924,8 +924,8 @@ function tubeLoft(points, sec, mat, parent, segs = 56, ring = 32, ctype = 'centr
     const t = i / segs, p = cv.getPointAt(t), T = cv.getTangentAt(t), W = zA.clone().addScaledVector(T, -T.z).normalize(), Hh = new THREE.Vector3().crossVectors(W, T).normalize(), s = sec(t), e = 2 / (s.e || 2);
     for (let j = 0; j <= ring; j++) { const a = j / ring * Math.PI * 2, c = Math.cos(a), q = Math.sin(a), x = Math.sign(c) * Math.pow(Math.abs(c), e) * s.w, y = Math.sign(q) * Math.pow(Math.abs(q), e) * s.h; pos.push(p.x + W.x * x + Hh.x * y, p.y + W.y * x + Hh.y * y, p.z + W.z * x + Hh.z * y); uv.push(j / ring * (s.w + s.h) * 3.14 / per, t * cv.getLength() / per); }
   }
-  for (let i = 0; i < segs; i++) for (let j = 0; j < ring; j++) { const a = i * (ring + 1) + j, c = a + ring + 1; idx.push(a, a + 1, c, a + 1, c + 1, c); }
-  [0, segs].forEach(i => { const c = pos.length / 3, p = cv.getPointAt(i / segs); pos.push(p.x, p.y, p.z); uv.push(0, 0); for (let j = 0; j < ring; j++) { const a = i * (ring + 1) + j; i ? idx.push(c, a, a + 1) : idx.push(c, a + 1, a); } });
+  for (let i = 0; i < segs; i++) for (let j = 0; j < ring; j++) { const a = i * (ring + 1) + j, c = a + ring + 1; idx.push(a, c, a + 1, a + 1, c, c + 1); }
+  [0, segs].forEach(i => { const c = pos.length / 3, p = cv.getPointAt(i / segs); pos.push(p.x, p.y, p.z); uv.push(0, 0); for (let j = 0; j < ring; j++) { const a = i * (ring + 1) + j; i ? idx.push(c, a + 1, a) : idx.push(c, a, a + 1); } });
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();
   { const n = geo.attributes.normal; for (let i = 0; i <= segs; i++) { const a = i * (ring + 1), c = a + ring, v = V(n.getX(a) + n.getX(c), n.getY(a) + n.getY(c), n.getZ(a) + n.getZ(c)).normalize(); n.setXYZ(a, v.x, v.y, v.z); n.setXYZ(c, v.x, v.y, v.z); } }
   const m = mesh(geo, mat, parent); m.userData.curve = cv; return m;
@@ -2330,6 +2330,12 @@ function ptScene() {
     for (let i = 0; i < pa.count; i++) { v.fromBufferAttribute(pa, i); sm.applyBoneTransform(i, v); pos[i * 3] = v.x; pos[i * 3 + 1] = v.y; pos[i * 3 + 2] = v.z; }
     const full = new THREE.BufferGeometry(); full.setAttribute('position', new THREE.BufferAttribute(pos, 3)); full.setIndex(ix.clone()); full.computeVertexNormals();
     const holder = new THREE.Group(); holder.position.copy(sm.position); holder.quaternion.copy(sm.quaternion); holder.scale.copy(sm.scale); sm.parent.add(holder);
+    if (!g0.groups.length) {   // 옷이 나뉜 라이더: 법선도 뼈를 따라 돌리고 질감 좌표 · 정점 색을 함께 넘김
+      const na = g0.attributes.normal, nn = full.attributes.normal, q = new THREE.Vector3(), col = g0.attributes.color, n = pa.count, F = (A, c) => { const o = new Float32Array(n * c); for (let i = 0; i < n; i++) for (let j = 0; j < c; j++) o[i * c + j] = A.getComponent(i, j); return new THREE.BufferAttribute(o, c); };
+      for (let i = 0; i < n; i++) { v.fromBufferAttribute(pa, i); q.fromBufferAttribute(na, i); v.addScaledVector(q, 1e-3); sm.applyBoneTransform(i, v); v.x -= pos[i * 3]; v.y -= pos[i * 3 + 1]; v.z -= pos[i * 3 + 2]; v.normalize(); nn.setXYZ(i, v.x, v.y, v.z); }
+      if (g0.attributes.uv) full.setAttribute('uv', F(g0.attributes.uv, 2)); if (col) full.setAttribute('color', F(col, 4));
+      holder.add(new THREE.Mesh(full, sm.material));
+    }
     g0.groups.forEach(gr => {
       const sub = new THREE.BufferGeometry(); sub.setAttribute('position', full.attributes.position); sub.setAttribute('normal', full.attributes.normal);
       sub.setIndex(Array.from(ix.array.slice(gr.start, gr.start + gr.count))); holder.add(new THREE.Mesh(sub, sm.material[gr.materialIndex]));
