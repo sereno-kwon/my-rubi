@@ -80,13 +80,14 @@ table.geo td { padding: 5px 0; border-bottom: 1px solid #efede8; }
 table.geo td:last-child { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
 .foot { padding: 14px 22px 26px; color: var(--sub); font-size: 11px; line-height: 1.6; }
 .foot a { color: inherit; }
+@media (max-width: 1120px) { .ptlab { top: auto; bottom: 108px; } .bar.right { bottom: 60px; } }
 @media (max-width: 860px) {
   body { flex-direction: column; overflow: auto; }
   .stage { flex: none; height: 62vh; }
   .panel { width: 100%; border-left: 0; overflow: visible; }
   .head { position: static; }
   .bar.right button.lbl { display: none; }
-  .bar.left { left: 10px; } .bar.right { right: 10px; gap: 0; } .bar button { padding: 7px 7px; font-size: 12px; }
+  .ptlab { bottom: 62px; } .bar.left { left: 10px; } .bar.right { right: 10px; bottom: 16px; gap: 0; } .bar button { padding: 7px 7px; font-size: 12px; }
   .card { top: 10px; left: 10px; right: auto; max-width: calc(100% - 20px); padding: 8px 12px; } .card p { font-size: 11px; }
 }
 </style>
