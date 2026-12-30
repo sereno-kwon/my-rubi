@@ -11,6 +11,7 @@
  *  - 고객관리: 고객 구매 건을 '고객' 탭에, 단계·상황이 바뀐 기록을 '고객로그' 탭에 저장함 (GET/POST crm)
  *    (2026-12-21) 전화번호 열을 더하고, 고객명을 비운 건(이름 미확인)도 받음. 같은 사람은 이름이나 전화번호로 알아봄
  *    단계는 상담 10단계(문의 → … → 루비케어) + 종료. 포털이 이를 고객문의·구매진행중·구매완료 세 층위로 묶어 보여줌
+ *  - 채널톡 알림(2026-12-30): 고객 건이 새로 생기거나 내용이 바뀌면 채널톡 팀챗 '고객' 방에 글을 올림 (chatFlush_). 키는 스크립트 속성 CHANNEL_ACCESS_KEY, CHANNEL_ACCESS_SECRET
  *  - 취소 처리(2026-12-22): 고객 건의 취소 접수와 처리 단계(환불·증빙·발주·마일리지·견적·포털·안내)를 '취소' 탭에 저장함 (POST cancel, 목록은 crm 응답의 cancels)
  *  - 고객 갤러리(2026-11-17): 고객관리 건(cid)마다 출고 자전거 사진을 '갤러리' 탭(한 줄 = 사진 한 장)과 드라이브 '고객 갤러리/고객명 (건 ID)' 폴더에 저장 (GET/POST gallery)
  *    원본은 그대로, 미리보기는 브라우저가 줄여 보낸 가로 800px JPEG. 파일은 공유하지 않고 이 웹앱을 거쳐서만 읽힘
@@ -104,6 +105,9 @@ const CONFIG = {
   // 전략상황판(/strategy/) 을 볼 수 있는 계정. 비워두면 로그인한 직원 모두 (2026-11-25 멤버 전체 공개)
   //  다시 좁힐 때는 이메일 아이디 또는 구글 계정 이름을 적고 (REPORT_VIEWERS 는 자동 포함), apps.js 의 strategy 폴더와 s-* 항목에 only 를 다시 넣을 것
   STRATEGY_VIEWERS: [],
+  // 고객관리 알림을 올릴 채널톡 팀챗 방과 보내는 봇 이름. GROUP_ID 를 비우면 알림을 보내지 않음
+  CHANNEL: { GROUP_ID: '461541', BOT: '루비 RUBI', PORTAL: 'https://my.rubiworkshop.com/#customers/' },
+
   // 판매현황 거래처명 중 루비개러지로 볼 것 (정규식)
   GARAGE_PARTNER: '개러지',
 };
@@ -280,6 +284,7 @@ function doPost(e) {
     return json_({ ok: false, error: errMsg_(err) });
   } finally {
     lock.releaseLock();
+    chatFlush_();   // 저장을 마치고 잠금을 푼 뒤에 채널톡으로 알림 (실패해도 저장에는 영향 없음)
   }
 }
 
@@ -1070,9 +1075,10 @@ function saveCrm_(b, user) {
         { stageAt: now_(), author: who, email: user.email, createdAt: now_(), updatedAt: '' });
       writeRow(sh.getLastRow() + 1, o);
       log(o);
+      chatPush_(null, o, who);
       return o.id;
     }
-    const o = readRow(row);
+    const o = readRow(row), old = Object.assign({}, o);
     if (v.name && o.name !== v.name) pointRename_(o.id, v.name);   // 이름을 지운 경우에는 마일리지 줄의 이름을 그대로 둠
     if (o.stage === '종료' && v.stage !== '종료') cancelStageBack_(o.id, who);   // 다시 진행하면 취소 접수는 철회로
     const changed = o.stage !== v.stage || o.memo !== v.memo || o.flag !== v.flag;
@@ -1080,6 +1086,7 @@ function saveCrm_(b, user) {
     Object.assign(o, v, { updatedAt: now_() });
     writeRow(row, o);
     if (changed) log(o);
+    chatPush_(old, o, who);
     return o.id;
   };
 
@@ -1112,6 +1119,79 @@ function saveCrm_(b, user) {
       .setValues(logs.map(l => CRM_LOG_COLS.map(k => String(l[k] == null ? '' : l[k]))));
   }
   return out;
+}
+
+// ───────────────────────────── 고객관리 → 채널톡 팀챗 알림 ─────────────────────────────
+// 저장하는 동안 바뀐 건을 CHAT_QUEUE 에 모았다가 doPost 가 잠금을 푼 뒤 한꺼번에 보냄
+//  - 새 건: 전체 내용 / 고친 건: 바뀐 항목만. 바뀐 항목이 없으면 보내지 않음. 삭제는 알리지 않음
+//  - 한 번에 4건 넘게 바뀌면(주간 보고 붙여넣기 등) 목록 하나로 묶음
+//  - 키는 공개 리포지토리에 적지 않고 스크립트 속성에만 둠. 키가 없으면 조용히 넘어감
+
+const CHAT_QUEUE = [];
+const CHAT_FIELDS = [['phone', '전화번호'], ['item', '브랜드·모델'], ['flag', '확인 필요'], ['owner', '담당'], ['amount', '계약금']];
+
+function chatPush_(old, c, who, note) { CHAT_QUEUE.push({ old, c: Object.assign({}, c), who, note: note || '' }); }
+
+function chatEsc_(v) { return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+function chatCut_(v, n) { const a = Array.from(String(v || '')); return a.length > n ? a.slice(0, n).join('') + '…' : a.join(''); }
+function chatStage_(v) { return v === '종료' ? '취소' : v; }
+
+/** 알림 한 건의 글. 알릴 내용이 없으면 '' */
+function chatText_(x) {
+  const c = x.c, old = x.old, val = (k, v) => k === 'amount' && v ? wonText_(v) : v;
+  const lines = [];
+  if (!old) {
+    if (c.item) lines.push(c.item);
+    lines.push('단계: ' + chatStage_(c.stage));
+    CHAT_FIELDS.forEach(([k, n]) => { if (k !== 'phone' && k !== 'item' && c[k]) lines.push(n + ': ' + val(k, c[k])); });
+    if (c.memo) lines.push('', chatCut_(c.memo, 600));
+  } else {
+    if (old.stage !== c.stage) lines.push('단계: ' + chatStage_(old.stage) + ' → ' + chatStage_(c.stage));
+    CHAT_FIELDS.forEach(([k, n]) => { if (String(old[k] || '') !== String(c[k] || '')) lines.push(n + ': ' + (val(k, c[k]) || '지움')); });
+    if (x.note) lines.push(chatCut_(x.note, 600));
+    else if (old.memo !== c.memo) lines.push('', c.memo ? chatCut_(c.memo, 600) : '현재 상황: 지움');
+    if (!lines.length) return '';
+    if (c.item && old.item === c.item) lines.unshift(c.item);
+  }
+  const head = [c.name || '이름 미확인', c.phone].filter(Boolean).join(' / ');
+  return '<b>' + (old ? '[고객 업데이트] ' : '[새 고객] ') + chatEsc_(head) + '</b>\n\n' + chatEsc_(lines.join('\n').trim())
+    + '\n\n입력: ' + chatEsc_(x.who) + '\n' + chatLink_(c.id, '마이루비에서 보기');
+}
+function chatLink_(id, label) { return '<link type="url" value="' + CONFIG.CHANNEL.PORTAL + encodeURIComponent(id) + '">' + chatEsc_(label) + '</link>'; }
+
+function chatFlush_() {
+  try {
+    const list = CHAT_QUEUE.splice(0).map(x => ({ x, text: chatText_(x) })).filter(m => m.text);
+    if (!list.length) return;
+    let texts = list.map(m => m.text);
+    if (list.length > 4) {
+      const rows = list.slice(0, 40).map(({ x }) => chatLink_(x.c.id, x.c.name || '이름 미확인') + chatEsc_([x.old ? '' : ' (새 고객)', ' · ' + chatStage_(x.c.stage), x.c.item ? ' · ' + x.c.item : ''].join('')));
+      texts = ['<b>[고객 업데이트] ' + list.length + '건</b>\n\n' + rows.join('\n') + (list.length > 40 ? '\n외 ' + (list.length - 40) + '건' : '') + '\n\n입력: ' + chatEsc_(list[0].x.who)];
+    }
+    texts.forEach(t => {
+      const r = chatApi_('post', '/messages?botName=' + encodeURIComponent(CONFIG.CHANNEL.BOT), { blocks: [{ type: 'text', value: t }] });
+      if (r && r.getResponseCode() >= 300) console.error('채널톡 알림 실패 ' + r.getResponseCode() + ' ' + r.getContentText().slice(0, 200));
+    });
+  } catch (err) { console.error('채널톡 알림 실패 ' + errMsg_(err)); }
+}
+
+/** 고객 방 API 호출. 방이나 키가 비어 있으면 null */
+function chatApi_(method, path, body) {
+  const p = PropertiesService.getScriptProperties();
+  const key = p.getProperty('CHANNEL_ACCESS_KEY'), secret = p.getProperty('CHANNEL_ACCESS_SECRET');
+  if (!CONFIG.CHANNEL.GROUP_ID || !key || !secret) return null;
+  const opt = { method, headers: { 'x-access-key': key.trim(), 'x-access-secret': secret.trim(), 'Channel-Version': '2026-06-01' }, muteHttpExceptions: true };
+  if (body) { opt.contentType = 'application/json'; opt.payload = JSON.stringify(body); }
+  return UrlFetchApp.fetch('https://api.channel.io/open/groups/' + CONFIG.CHANNEL.GROUP_ID + (path || ''), opt);
+}
+
+/** 편집기에서 실행해 키와 방 연결을 확인함 (글은 올리지 않음) */
+function test_channel() {
+  const r = chatApi_('get', '');
+  if (!r) throw new Error('스크립트 속성에 CHANNEL_ACCESS_KEY 와 CHANNEL_ACCESS_SECRET 을 넣어 주세요');
+  if (r.getResponseCode() !== 200) throw new Error('채널톡 연결 실패 (' + r.getResponseCode() + ') 키를 확인해 주세요');
+  const g = JSON.parse(r.getContentText()).group || {};
+  console.log('연결 확인: ' + (g.title || g.name || CONFIG.CHANNEL.GROUP_ID) + ' 방');
 }
 
 // ───────────────────────────── 고객 취소 처리 (취소 탭) ─────────────────────────────
@@ -1216,6 +1296,7 @@ function cancelLog_(cid, stage, memo, who) {
   const rg = sh.getRange(i + 2, 1, 1, CRM_COLS.length);
   const cur = rg.getValues()[0], c = {};
   CRM_COLS.forEach((k, j) => c[k] = noteCell_(cur[j], k));
+  const old = Object.assign({}, c);
   if (stage && c.stage !== stage) {
     Object.assign(c, { stage, stageAt: now_(), updatedAt: now_() });
     rg.setNumberFormat('@').setValues([CRM_COLS.map(k => c[k] == null ? '' : String(c[k]))]);
@@ -1223,6 +1304,7 @@ function cancelLog_(cid, stage, memo, who) {
   const lsh = crmLogSheet_();
   const l = { id: Utilities.getUuid().slice(0, 8), cid: c.id, name: c.name, stage: c.stage, memo, flag: '', by: who, at: now_() };
   lsh.getRange(lsh.getLastRow() + 1, 1, 1, CRM_LOG_COLS.length).setNumberFormat('@').setValues([CRM_LOG_COLS.map(k => String(l[k] == null ? '' : l[k]))]);
+  chatPush_(old, c, who, memo);
 }
 
 /** 견적 상태만 바꿈. set: { 견적 ID: 상태 } */
@@ -2096,6 +2178,7 @@ function quoteLinkCrm_(q, first, prevPays, who) {
   const row = i + 2;
   const cur = sh.getRange(row, 1, 1, CRM_COLS.length).getValues()[0];
   const c = {}; CRM_COLS.forEach((k, j) => c[k] = noteCell_(cur[j], k));
+  const old = Object.assign({}, c);
   const pays = quoteParse_(q.payments, []);
   const paidHere = pays.reduce((m, p) => m + (+p.amount || 0), 0);
   // 같은 고객 건에 연결된 견적들(취소 제외)의 지불 합계. 이 견적은 방금 시트에 쓴 값이 들어 있음
@@ -2126,6 +2209,7 @@ function quoteLinkCrm_(q, first, prevPays, who) {
     if (!parts.length) parts.push(`견적서 ${q.no}, ${wonText_(q.total)}`);
     const l = { id: Utilities.getUuid().slice(0, 8), cid: c.id, name: c.name, stage: c.stage, memo: parts.join(' · '), flag: c.flag, by: who, at: now_() };
     lsh.getRange(lsh.getLastRow() + 1, 1, 1, CRM_LOG_COLS.length).setNumberFormat('@').setValues([CRM_LOG_COLS.map(k => String(l[k] == null ? '' : l[k]))]);
+    chatPush_(old, c, who, l.memo);
   }
 }
 
